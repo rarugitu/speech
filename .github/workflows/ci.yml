@@ -2,7 +2,17 @@ name: CI
 
 on:
   push:
+    paths-ignore: ['docs/**', 'prd/**', '**.md']
   pull_request:
+    paths-ignore: ['docs/**', 'prd/**', '**.md']
+  # Manual run (Actions tab → CI → Run workflow) runs every job, iOS build included.
+  workflow_dispatch:
+
+# One run per branch at a time: a new push cancels the older run, so macOS
+# jobs don't pile up in the queue.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   core-tests:
@@ -14,17 +24,19 @@ jobs:
         run: |
           git init -q --object-format=sha256 .
           git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
-          git -c http.extraheader="AUTHORIZATION: bearer ${{ github.token }}" fetch -q --depth 1 origin "${GITHUB_SHA}"
+          AUTH=$(printf "x-access-token:%s" "${{ github.token }}" | base64 | tr -d '\n')
+          git -c http.extraheader="AUTHORIZATION: basic ${AUTH}" fetch -q --depth 1 origin "${GITHUB_SHA}"
           git checkout -q FETCH_HEAD
-      - uses: swift-actions/setup-swift@v2
-        with:
-          swift-version: "6.0"
-      - name: swift test
-        working-directory: Packages/MowaCore
-        run: swift test
+      # Official Swift image: independent of the runner's Ubuntu version
+      # (setup-swift doesn't support ubuntu-latest = 26.04 yet).
+      - name: swift test (swift:6.0 container)
+        run: docker run --rm -v "$PWD:/repo" -w /repo/Packages/MowaCore swift:6.0 swift test
 
   ios-build:
     name: iOS build and app tests (simulator)
+    # GitHub's macOS arm64 runners are often out of capacity (jobs get
+    # cancelled in the queue), so this job runs only on main and on demand.
+    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
     # Needs Xcode 26 (Swift 6.2 package traits, iOS 26 SDK). If the macos-26
     # label isn't available, use `macos-15` and add a step:
     #   sudo xcode-select -s /Applications/Xcode_26.0.app
@@ -36,7 +48,8 @@ jobs:
         run: |
           git init -q --object-format=sha256 .
           git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
-          git -c http.extraheader="AUTHORIZATION: bearer ${{ github.token }}" fetch -q --depth 1 origin "${GITHUB_SHA}"
+          AUTH=$(printf "x-access-token:%s" "${{ github.token }}" | base64 | tr -d '\n')
+          git -c http.extraheader="AUTHORIZATION: basic ${AUTH}" fetch -q --depth 1 origin "${GITHUB_SHA}"
           git checkout -q FETCH_HEAD
       - name: Xcode version
         run: xcodebuild -version
