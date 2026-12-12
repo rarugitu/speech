@@ -399,7 +399,7 @@ final class SessionController {
         // Sessions killed with no audio left (everything was already confirmed).
         let pendingSet = Set(pending)
         for session in incompleteSessions() where session.id != activeSessionID && !pendingSet.contains(session.id) {
-            try? await sink.finishSession(session.id, recordedSeconds: nil)
+            _ = try? await sink.finishSession(session.id, recordedSeconds: nil)
         }
     }
 
