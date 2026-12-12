@@ -43,6 +43,7 @@ final class SessionController {
     @ObservationIgnored private var draftModeTask: Task<Void, Never>?
     @ObservationIgnored private var metricsTask: Task<Void, Never>?
     @ObservationIgnored private var batteryStart: (date: Date, level: Float, charging: Bool)?
+    @ObservationIgnored private var memory = MemoryTracker()
 
     /// True when live text would be on but heat makes it slower or stops it.
     var isDraftSlowedByHeat: Bool {
@@ -202,6 +203,8 @@ final class SessionController {
             draftMode = .off
             liveTextUsedThisSession = false
             metrics = nil
+            memory = MemoryTracker()
+            memory.sample()
             startBatteryMeasurement()
             observe(pipeline)
             try await pipeline.start()
@@ -296,14 +299,17 @@ final class SessionController {
             while !Task.isCancelled {
                 let snapshot = await pipeline.metricsSnapshot()
                 guard let self, !Task.isCancelled else { return }
-                self.metrics = StoredMetrics(snapshot)
+                self.memory.sample()
+                self.metrics = StoredMetrics(snapshot, memory: self.memory.snapshot)
                 try? await Task.sleep(for: .seconds(2))
             }
         }
     }
 
     private func captureFinalMetrics(from pipeline: DictationPipeline) async {
-        let stored = StoredMetrics(await pipeline.metricsSnapshot())
+        let snapshot = await pipeline.metricsSnapshot()
+        memory.sample()
+        let stored = StoredMetrics(snapshot, memory: memory.snapshot)
         metrics = stored
         stored.save()
     }

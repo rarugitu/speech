@@ -68,8 +68,13 @@ struct StoredMetrics: Codable, Equatable {
     var draftSkips: Int
     var finalRuns: Int
     var recordedAt: Date
+    /// App memory footprint in MB during the session (NFR-5). Optional so metrics
+    /// saved by older builds still decode.
+    var memoryStartMB: Double?
+    var memoryPeakMB: Double?
+    var memoryLatestMB: Double?
 
-    init(_ m: PipelineMetrics, at date: Date = .now) {
+    init(_ m: PipelineMetrics, memory: MemoryTracker.Snapshot? = nil, at date: Date = .now) {
         draftLatencyP50 = m.draftLatencyP50
         draftLatencyP90 = m.draftLatencyP90
         finalLatencyP50 = m.finalLatencyP50
@@ -79,6 +84,9 @@ struct StoredMetrics: Codable, Equatable {
         draftSkips = m.draftSkips
         finalRuns = m.finalRuns
         recordedAt = date
+        memoryStartMB = memory?.startMB
+        memoryPeakMB = memory?.peakMB
+        memoryLatestMB = memory?.latestMB
     }
 
     @MainActor static func load() -> StoredMetrics? {
@@ -89,6 +97,28 @@ struct StoredMetrics: Codable, Equatable {
     @MainActor func save() {
         if let data = try? JSONEncoder().encode(self) {
             UserDefaults.standard.set(data, forKey: SettingsKey.lastMetrics)
+        }
+    }
+}
+
+/// Memory over one session: at the start, the highest seen, and the latest sample.
+struct MemoryTracker {
+    struct Snapshot: Equatable {
+        var startMB: Double
+        var peakMB: Double
+        var latestMB: Double
+    }
+
+    private(set) var snapshot: Snapshot?
+
+    mutating func sample() {
+        guard let mb = MemoryUsage.footprintMB() else { return }
+        if var s = snapshot {
+            s.peakMB = max(s.peakMB, mb)
+            s.latestMB = mb
+            snapshot = s
+        } else {
+            snapshot = Snapshot(startMB: mb, peakMB: mb, latestMB: mb)
         }
     }
 }

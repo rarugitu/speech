@@ -193,7 +193,8 @@ Built per PRD §8.2's decision rule: try option A first (rerun Parakeet Ultra on
   - the phone sat at exactly 80 %, which is the iPhone's charge limit, so it was probably on power (connected to the Mac);
   - iOS may round `UIDevice.batteryLevel` to 5 % steps, so 20 minutes is too short.
   - **Redo it:** unplugged, starting above 80 %, at least 60 minutes. Cross-check with iPhone Settings → Battery → per-app use.
-- Memory over 3 hours: not measured. The app doesn't show memory use yet.
+- Memory over 3 hours: **the tool is now in the app**. Diagnostyka → "Pamięć" shows the app's footprint at the start, now/at the end, the peak, and the growth during the session (`MemoryUsage`, the same figure as Xcode's memory gauge, sampled every 2 s). For NFR-5, the growth should level off after a few minutes and stay there for 3 hours.
+- **Diagnostyka polish:** model timings are labelled in Polish ("Model mowy", "Wykrywanie mowy", "Razem"), and every number uses a Polish decimal comma (`PolishFormat.number` / `.seconds`).
 
 ### M2 observations on the phone
 

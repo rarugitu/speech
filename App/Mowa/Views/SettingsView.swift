@@ -35,8 +35,8 @@ struct SettingsView: View {
                 }
                 Section {
                     LabeledContent("Modele", value: engineStateText)
-                    ForEach(timings.keys.sorted(), id: \.self) { key in
-                        LabeledContent(key, value: String(format: "%.2f s", timings[key] ?? 0))
+                    ForEach(Self.timingOrder.filter { timings[$0] != nil }, id: \.self) { key in
+                        LabeledContent(Self.timingLabels[key] ?? key, value: PolishFormat.seconds(timings[key] ?? 0))
                     }
                 } header: {
                     Text("Diagnostyka")
@@ -44,6 +44,7 @@ struct SettingsView: View {
                     Text("Czasy przygotowania modeli przy ostatnim uruchomieniu.")
                 }
                 metricsSection
+                memorySection
                 batterySection
             }
             .navigationTitle("Ustawienia")
@@ -59,7 +60,37 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - Measurements (NFR-1, NFR-3)
+    // MARK: - Measurements (NFR-1, NFR-3, NFR-5)
+
+    private static let timingOrder = ["speechModel", "voiceDetector", "total"]
+    private static let timingLabels = [
+        "speechModel": "Model mowy",
+        "voiceDetector": "Wykrywanie mowy",
+        "total": "Razem",
+    ]
+
+    @ViewBuilder
+    private var memorySection: some View {
+        Section {
+            if let m = controller.metrics, let start = m.memoryStartMB, let peak = m.memoryPeakMB, let latest = m.memoryLatestMB {
+                LabeledContent("Na początku", value: megabytes(start))
+                LabeledContent(controller.isSessionActive ? "Teraz" : "Na końcu", value: megabytes(latest))
+                LabeledContent("Najwięcej", value: megabytes(peak))
+                LabeledContent("Wzrost w sesji", value: (latest - start >= 0 ? "+" : "") + megabytes(latest - start))
+            } else {
+                Text("Brak pomiarów. Nagraj sesję.")
+                    .foregroundStyle(.secondary)
+            }
+        } header: {
+            Text(controller.isSessionActive ? "Pamięć – bieżąca sesja" : "Pamięć – ostatnia sesja")
+        } footer: {
+            Text("Cel (NFR-5): pamięć nie rośnie wraz z długością sesji. Po kilku minutach „Wzrost w sesji” powinien zostać mniej więcej stały, także po 3 godzinach.")
+        }
+    }
+
+    private func megabytes(_ value: Double) -> String {
+        PolishFormat.number(value, fractionDigits: 0) + " MB"
+    }
 
     @ViewBuilder
     private var metricsSection: some View {
@@ -69,7 +100,7 @@ struct SettingsView: View {
                 latencyRow("Tekst na żywo – 90%", m.draftLatencyP90, target: 1.0)
                 latencyRow("Tekst końcowy – mediana", m.finalLatencyP50, target: nil)
                 latencyRow("Tekst końcowy – 90%", m.finalLatencyP90, target: 2.0)
-                LabeledContent("Szybkość rozpoznawania", value: m.realTimeFactor.map { String(format: "%.0f× czasu rzeczywistego", $0) } ?? "–")
+                LabeledContent("Szybkość rozpoznawania", value: m.realTimeFactor.map { PolishFormat.number($0, fractionDigits: 0) + "× czasu rzeczywistego" } ?? "–")
                 LabeledContent("Odświeżenia na żywo", value: "\(m.draftRuns) (pominięte: \(m.draftSkips))")
                 LabeledContent("Fragmenty końcowe", value: "\(m.finalRuns)")
             } else {
@@ -86,7 +117,7 @@ struct SettingsView: View {
     private func latencyRow(_ title: String, _ value: Double?, target: Double?) -> some View {
         LabeledContent(title) {
             if let value {
-                let text = String(format: "%.2f s", value)
+                let text = PolishFormat.seconds(value)
                 if let target, value > target {
                     Text(text).foregroundStyle(.orange)
                 } else {
@@ -131,7 +162,7 @@ struct SettingsView: View {
     private func percentText(_ entry: BatteryMeasurement) -> String {
         if entry.wasCharging { return "ładowanie" }
         guard let perHour = entry.percentPerHour else { return "za krótka" }
-        return String(format: "%.1f%%/h", perHour)
+        return PolishFormat.number(perHour, fractionDigits: 1) + "%/h"
     }
 
     private func isOverTarget(_ entry: BatteryMeasurement) -> Bool {
