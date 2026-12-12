@@ -13,8 +13,12 @@ struct SessionListView: View {
     @State private var showRecording = false
     @State private var showSettings = false
 
+    private var trimmedQuery: String {
+        query.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     private var filteredSessions: [SessionRecord] {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = trimmedQuery
         guard !trimmed.isEmpty else { return sessions }
         return sessions.filter { CoreBridge.matches(query: trimmed, session: $0) }
     }
@@ -28,7 +32,11 @@ struct SessionListView: View {
                 }
                 ForEach(filteredSessions) { session in
                     NavigationLink(value: session) {
-                        SessionRow(session: session, isActive: session.id == controller.activeSessionID)
+                        SessionRow(
+                            session: session,
+                            isActive: session.id == controller.activeSessionID,
+                            query: trimmedQuery
+                        )
                     }
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                         if session.id != controller.activeSessionID {
@@ -54,7 +62,9 @@ struct SessionListView: View {
             }
             .navigationTitle("Mowa")
             .navigationDestination(for: SessionRecord.self) { session in
-                SessionDetailView(session: session)
+                // Opened from a search: the transcript starts with the same query
+                // filled in and its first match highlighted.
+                SessionDetailView(session: session, initialQuery: trimmedQuery)
             }
             .searchable(text: $query, prompt: "Szukaj w transkrypcjach")
             .toolbar {
@@ -133,12 +143,30 @@ struct SessionListView: View {
 private struct SessionRow: View {
     let session: SessionRecord
     let isActive: Bool
+    /// Trimmed list search query; empty when not searching.
+    let query: String
+
+    /// Highlighted excerpt of the first segment matching the query, if any.
+    private var snippet: AttributedString? {
+        guard !query.isEmpty else { return nil }
+        guard let segment = session.orderedSegments.first(where: {
+            SearchHighlight.matchesAll(query: query, normalizedText: $0.normalizedText)
+        }) else { return nil }
+        return SearchHighlight.snippet(of: segment.text, query: query)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(session.displayTitle)
+            Text(query.isEmpty
+                 ? AttributedString(session.displayTitle)
+                 : SearchHighlight.highlighted(session.displayTitle, query: query))
                 .font(.headline)
                 .lineLimit(2)
+            if let snippet {
+                Text(snippet)
+                    .font(.subheadline)
+                    .lineLimit(3)
+            }
             Text(PolishFormat.shortDateTime(session.startedAt))
                 .font(.subheadline)
                 .foregroundStyle(.secondary)

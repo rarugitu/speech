@@ -73,3 +73,44 @@ struct BatteryMeasurementTests {
         #expect(charging.percentPerHour == nil)
     }
 }
+
+@MainActor
+struct SearchHighlightTests {
+    /// Substrings of `attributed` that carry a background colour, in order.
+    private func highlightedParts(_ attributed: AttributedString) -> [String] {
+        attributed.runs.compactMap { run in
+            run.attributes[AttributeScopes.SwiftUIAttributes.BackgroundColorAttribute.self] == nil
+                ? nil
+                : String(attributed[run.range].characters)
+        }
+    }
+
+    @Test func accentInsensitiveQueryHighlightsOriginalLetters() {
+        let attributed = SearchHighlight.highlighted("Żółw idzie powoli, a ŻÓŁW śpi.", query: "zolw")
+        #expect(highlightedParts(attributed) == ["Żółw", "ŻÓŁW"])
+    }
+
+    @Test func textIsUnchangedAndEmptyQueryHighlightsNothing() {
+        let text = "Jadę do Łodzi."
+        #expect(String(SearchHighlight.highlighted(text, query: "").characters) == text)
+        #expect(highlightedParts(SearchHighlight.highlighted(text, query: "")).isEmpty)
+        #expect(String(SearchHighlight.highlighted(text, query: "lodz").characters) == text)
+    }
+
+    @Test func currentMatchGetsTheCurrentColour() {
+        let text = "kot i kot"
+        let ranges = SearchHighlight.ranges(of: "kot", in: text)
+        #expect(ranges.count == 2)
+        let attributed = SearchHighlight.highlighted(text, ranges: ranges, current: ranges[1])
+        let colours = attributed.runs.compactMap {
+            $0.attributes[AttributeScopes.SwiftUIAttributes.BackgroundColorAttribute.self]
+        }
+        #expect(colours == [SearchHighlight.matchBackground, SearchHighlight.currentBackground])
+    }
+
+    @Test func snippetHighlightsTheMatch() throws {
+        let text = String(repeating: "słowo ", count: 20) + "Żółw jest tutaj " + String(repeating: "inne ", count: 20)
+        let snippet = try #require(SearchHighlight.snippet(of: text, query: "zolw"))
+        #expect(highlightedParts(snippet) == ["Żółw"])
+    }
+}

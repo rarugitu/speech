@@ -2,10 +2,16 @@ import SwiftUI
 import SwiftData
 import UIKit
 
-/// One session: transcript with optional timestamps, corrections, renaming,
-/// copy/share as plain text or Markdown, deleting (FR-42, FR-44–46).
+/// One session: transcript with optional timestamps, in-transcript search with
+/// highlighted matches, corrections, renaming, copy/share as plain text or
+/// Markdown, deleting (FR-42–46).
 struct SessionDetailView: View {
     let session: SessionRecord
+
+    init(session: SessionRecord, initialQuery: String = "") {
+        self.session = session
+        _searchText = State(initialValue: initialQuery)
+    }
 
     @Environment(SessionController.self) private var controller
     @Environment(\.modelContext) private var context
@@ -20,6 +26,29 @@ struct SessionDetailView: View {
     @State private var shareTimestamps = true
     @State private var didCopy = false
 
+    // In-transcript search (FR-43).
+    @State private var searchText: String
+    /// Every match, in transcript order.
+    @State private var matches: [TranscriptMatch] = []
+    /// Matches per segment, with the text they were computed on (stale ranges are ignored).
+    @State private var matchesBySegment: [PersistentIdentifier: SegmentMatches] = [:]
+    @State private var currentIndex = 0
+    /// Bumped after a segment is edited, so matches are recomputed.
+    @State private var textVersion = 0
+    @State private var lastSearchedQuery = ""
+
+    private var trimmedQuery: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var currentMatch: TranscriptMatch? {
+        matches.indices.contains(currentIndex) ? matches[currentIndex] : nil
+    }
+
+    private var searchKey: SearchKey {
+        SearchKey(query: trimmedQuery, segmentCount: session.segments.count, textVersion: textVersion)
+    }
+
     private var isActive: Bool { session.id == controller.activeSessionID }
 
     private var exportText: String {
@@ -27,6 +56,50 @@ struct SessionDetailView: View {
     }
 
     var body: some View {
+        ScrollViewReader { proxy in
+            transcriptList
+                .searchable(
+                    text: $searchText,
+                    placement: .navigationBarDrawer(displayMode: .always),
+                    prompt: "Szukaj w tej transkrypcji"
+                )
+                .onSubmit(of: .search) { move(by: 1, proxy: proxy) }
+                .safeAreaInset(edge: .bottom) {
+                    if !trimmedQuery.isEmpty {
+                        searchBar(proxy: proxy)
+                    }
+                }
+                .task(id: searchKey) {
+                    await updateMatches(for: searchKey, proxy: proxy)
+                }
+        }
+        .navigationTitle(session.displayTitle)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { toolbarContent }
+        .sheet(item: $editingSegment, onDismiss: { textVersion += 1 }) { segment in
+            SegmentEditor(segment: segment, session: session)
+        }
+        .alert("Zmień tytuł", isPresented: $isRenaming) {
+            TextField("Tytuł", text: $newTitle)
+            Button("Zapisz") { rename() }
+            Button("Anuluj", role: .cancel) {}
+        }
+        .alert("Skopiowano", isPresented: $didCopy) {
+            Button("OK", role: .cancel) {}
+        }
+        .confirmationDialog("Usunąć tę sesję?", isPresented: $isConfirmingDelete, titleVisibility: .visible) {
+            Button("Usuń sesję", role: .destructive) {
+                context.delete(session)
+                try? context.save()
+                dismiss()
+            }
+        } message: {
+            Text("Transkrypcja zostanie trwale usunięta. Tej operacji nie można cofnąć.")
+        }
+        .onAppear { shareTimestamps = showTimestamps }
+    }
+
+    private var transcriptList: some View {
         List {
             Section {
                 LabeledContent("Rozpoczęto", value: PolishFormat.dateTime(session.startedAt))
@@ -48,16 +121,22 @@ struct SessionDetailView: View {
                     Button {
                         editingSegment = segment
                     } label: {
-                        SegmentRow(segment: segment, showTimestamp: showTimestamps)
+                        SegmentRow(
+                            segment: segment,
+                            showTimestamp: showTimestamps,
+                            highlightedText: highlightedText(for: segment)
+                        )
                     }
                     .buttonStyle(.plain)
                     .accessibilityHint("Stuknij, aby poprawić tekst")
+                    .id(segment.persistentModelID)
                 }
             }
         }
-        .navigationTitle(session.displayTitle)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
+    }
+
+    @ToolbarContentBuilder
+    private var toolbarContent: some ToolbarContent {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Picker("Format", selection: $shareFormat) {
@@ -93,28 +172,106 @@ struct SessionDetailView: View {
                 }
                 .accessibilityLabel("Więcej")
             }
-        }
-        .sheet(item: $editingSegment) { segment in
-            SegmentEditor(segment: segment, session: session)
-        }
-        .alert("Zmień tytuł", isPresented: $isRenaming) {
-            TextField("Tytuł", text: $newTitle)
-            Button("Zapisz") { rename() }
-            Button("Anuluj", role: .cancel) {}
-        }
-        .alert("Skopiowano", isPresented: $didCopy) {
-            Button("OK", role: .cancel) {}
-        }
-        .confirmationDialog("Usunąć tę sesję?", isPresented: $isConfirmingDelete, titleVisibility: .visible) {
-            Button("Usuń sesję", role: .destructive) {
-                context.delete(session)
-                try? context.save()
-                dismiss()
+    }
+
+    // MARK: - In-transcript search
+
+    /// Match counter and previous/next buttons, shown while searching.
+    private func searchBar(proxy: ScrollViewProxy) -> some View {
+        HStack(spacing: 16) {
+            Text(matches.isEmpty ? "Brak wyników" : "\(currentIndex + 1) z \(matches.count)")
+                .font(.subheadline.monospacedDigit())
+                .foregroundStyle(.secondary)
+            Spacer()
+            Button {
+                move(by: -1, proxy: proxy)
+            } label: {
+                Image(systemName: "chevron.up")
             }
-        } message: {
-            Text("Transkrypcja zostanie trwale usunięta. Tej operacji nie można cofnąć.")
+            .accessibilityLabel("Poprzedni wynik")
+            .disabled(matches.isEmpty)
+            Button {
+                move(by: 1, proxy: proxy)
+            } label: {
+                Image(systemName: "chevron.down")
+            }
+            .accessibilityLabel("Następny wynik")
+            .disabled(matches.isEmpty)
         }
-        .onAppear { shareTimestamps = showTimestamps }
+        .font(.title3)
+        .padding(.horizontal)
+        .padding(.vertical, 10)
+        .background(.bar)
+    }
+
+    /// Highlighted text for a row, or nil when it has no (current) matches.
+    private func highlightedText(for segment: SegmentRecord) -> AttributedString? {
+        guard let hit = matchesBySegment[segment.persistentModelID], hit.text == segment.text else { return nil }
+        let current = currentMatch?.segmentID == segment.persistentModelID ? currentMatch?.range : nil
+        return SearchHighlight.highlighted(segment.text, ranges: hit.ranges, current: current)
+    }
+
+    private func move(by step: Int, proxy: ScrollViewProxy) {
+        guard !matches.isEmpty else { return }
+        currentIndex = (currentIndex + step + matches.count) % matches.count
+        scrollToCurrent(proxy: proxy)
+    }
+
+    private func scrollToCurrent(proxy: ScrollViewProxy) {
+        guard let match = currentMatch else { return }
+        withAnimation {
+            proxy.scrollTo(match.segmentID, anchor: .center)
+        }
+    }
+
+    /// Recomputes matches after a short pause in typing, off the main thread, so
+    /// long transcripts stay responsive.
+    private func updateMatches(for key: SearchKey, proxy: ScrollViewProxy) async {
+        guard !key.query.isEmpty else {
+            matches = []
+            matchesBySegment = [:]
+            currentIndex = 0
+            lastSearchedQuery = ""
+            return
+        }
+        try? await Task.sleep(for: .milliseconds(200))
+        guard !Task.isCancelled else { return }
+
+        let items = session.orderedSegments.map { SegmentText(id: $0.persistentModelID, text: $0.text) }
+        let query = key.query
+        let result = await Task.detached(priority: .userInitiated) {
+            Self.findMatches(in: items, query: query)
+        }.value
+        guard !Task.isCancelled else { return }
+
+        let queryChanged = query != lastSearchedQuery
+        lastSearchedQuery = query
+        matches = result.matches
+        matchesBySegment = result.bySegment
+        if queryChanged {
+            // New search: start at the first match and show it.
+            currentIndex = 0
+            scrollToCurrent(proxy: proxy)
+        } else {
+            // Same search after an edit: keep the position.
+            currentIndex = result.matches.isEmpty ? 0 : min(currentIndex, result.matches.count - 1)
+        }
+    }
+
+    nonisolated private static func findMatches(in items: [SegmentText], query: String)
+        -> (matches: [TranscriptMatch], bySegment: [PersistentIdentifier: SegmentMatches])
+    {
+        var matches: [TranscriptMatch] = []
+        var bySegment: [PersistentIdentifier: SegmentMatches] = [:]
+        for item in items {
+            let ranges = SearchHighlight.ranges(of: query, in: item.text)
+            guard !ranges.isEmpty else { continue }
+            bySegment[item.id] = SegmentMatches(text: item.text, ranges: ranges)
+            for range in ranges {
+                matches.append(TranscriptMatch(segmentID: item.id, range: range))
+            }
+        }
+        return (matches, bySegment)
     }
 
     private func rename() {
@@ -131,9 +288,33 @@ struct SessionDetailView: View {
     }
 }
 
+private struct SearchKey: Equatable {
+    var query: String
+    var segmentCount: Int
+    var textVersion: Int
+}
+
+private struct SegmentText: Sendable {
+    var id: PersistentIdentifier
+    var text: String
+}
+
+private struct TranscriptMatch: Sendable, Equatable {
+    var segmentID: PersistentIdentifier
+    /// Range in the segment's text at the time of the search.
+    var range: Range<String.Index>
+}
+
+private struct SegmentMatches: Sendable {
+    var text: String
+    var ranges: [Range<String.Index>]
+}
+
 private struct SegmentRow: View {
     let segment: SegmentRecord
     let showTimestamp: Bool
+    /// The text with search matches marked, when searching.
+    var highlightedText: AttributedString? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -142,7 +323,7 @@ private struct SegmentRow: View {
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
-            Text(segment.text)
+            Text(highlightedText ?? AttributedString(segment.text))
                 .frame(maxWidth: .infinity, alignment: .leading)
             if segment.isEdited {
                 Label("Poprawione", systemImage: "pencil")
