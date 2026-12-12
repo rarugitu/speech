@@ -196,6 +196,17 @@ Built per PRD §8.2's decision rule: try option A first (rerun Parakeet Ultra on
 - Memory over 3 hours: **the tool is now in the app**. Diagnostyka → "Pamięć" shows the app's footprint at the start, now/at the end, the peak, and the growth during the session (`MemoryUsage`, the same figure as Xcode's memory gauge, sampled every 2 s). For NFR-5, the growth should level off after a few minutes and stay there for 3 hours.
 - **Diagnostyka polish:** model timings are labelled in Polish ("Model mowy", "Wykrywanie mowy", "Razem"), and every number uses a Polish decimal comma (`PolishFormat.number` / `.seconds`).
 
+### M2 bug fix: live transcript stopped auto-scrolling (2026-12-12)
+
+- **Symptom (owner):** while speech was being turned into text, the screen didn't scroll by itself. "Na żywo" jumped to the bottom once and then stopped following.
+- **Cause:** follow mode was derived from the scroll geometry ("is the view at the bottom?"). New text made the content taller, so for a moment the view wasn't at the bottom; the screen took that as the user scrolling up and stopped following, and the same happened right after tapping "Na żywo".
+- **Fix (`RecordingView.LiveTranscriptView`):**
+  - follow mode is changed **only by the user**: dragging turns it off; ending a scroll at the bottom or tapping "Na żywo" turns it on;
+  - while following, every change of confirmed or live text scrolls to the bottom (`ScrollPosition.scrollTo(edge: .bottom)` plus `defaultScrollAnchor(.bottom, for: .sizeChanges)`);
+  - the stack stays lazy, for memory in long sessions.
+- **Spacing:** more room between the last line and the buttons (28 pt under the text, more padding above the buttons).
+- **Screen dimming during the battery test:** turn on **Ustawienia → "Nie wygaszaj ekranu podczas sesji"**. It's off by default.
+
 ### M2 observations on the phone
 
 - At the start of each stretch the grey draft often comes out as **English-sounding words**, and it turns into correct Polish after a second or two. The cause: Parakeet Ultra detects the language from the audio, and the first draft has only ~0.3 s of it. Saved text is unaffected because it uses the whole stretch. The owner considers it almost a non-issue.

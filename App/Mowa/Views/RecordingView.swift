@@ -24,7 +24,9 @@ struct RecordingView: View {
                 }
                 Divider()
                 controls
-                    .padding()
+                    .padding(.horizontal)
+                    .padding(.top, 16)
+                    .padding(.bottom, 12)
             }
             .navigationTitle("Sesja")
             .navigationBarTitleDisplayMode(.inline)
@@ -184,13 +186,20 @@ struct RecordingView: View {
     }
 }
 
-/// Confirmed text of the running session followed by the live grey draft,
-/// auto-scrolling while the user is at the bottom; "Na żywo" jumps back after
-/// scrolling up (FR-2, FR-8).
+/// Confirmed text of the running session followed by the live grey draft (FR-2, FR-8).
+///
+/// Follow mode decides the auto-scroll. It is changed only by the user: dragging the
+/// transcript turns it off, ending a scroll at the bottom or tapping "Na żywo" turns
+/// it back on. While following, every change of the text (confirmed or draft) keeps
+/// the view at the bottom. Earlier, "at the bottom" was read from the scroll
+/// geometry, which briefly turned false whenever new text made the content taller,
+/// so auto-scroll stopped by itself.
 private struct LiveTranscriptView: View {
     @Query private var segments: [SegmentRecord]
     let draft: DraftSnapshot
+    @State private var isFollowing = true
     @State private var isAtBottom = true
+    @State private var position = ScrollPosition(edge: .bottom)
 
     init(sessionID: UUID, draft: DraftSnapshot) {
         self.draft = draft
@@ -200,64 +209,80 @@ private struct LiveTranscriptView: View {
         )
     }
 
-    /// Changes whenever confirmed text or the draft grows, to drive auto-scroll.
+    /// Changes whenever confirmed text or the draft changes, to drive auto-scroll.
     private var contentVersion: Int {
         var hasher = Hasher()
         hasher.combine(segments.count)
+        hasher.combine(segments.last?.text)
         for item in draft.items {
             hasher.combine(item.startSample)
-            hasher.combine(item.text.count)
+            hasher.combine(item.text)
+            hasher.combine(item.isOpen)
         }
         return hasher.finalize()
     }
 
     var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 12) {
-                    if segments.isEmpty && draft.items.isEmpty {
-                        Text("Mów – tekst pojawi się tutaj.")
-                            .foregroundStyle(.secondary)
-                    }
-                    ForEach(segments) { segment in
-                        Text(segment.text)
-                            .font(.body)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .textSelection(.enabled)
-                    }
-                    ForEach(draft.items, id: \.startSample) { item in
-                        DraftItemView(item: item)
-                    }
-                    Color.clear
-                        .frame(height: 1)
-                        .id(Self.bottomID)
+        ScrollView {
+            // Lazy: a multi-hour session has thousands of stretches (NFR-5).
+            LazyVStack(alignment: .leading, spacing: 12) {
+                if segments.isEmpty && draft.items.isEmpty {
+                    Text("Mów – tekst pojawi się tutaj.")
+                        .foregroundStyle(.secondary)
                 }
-                .padding()
-            }
-            .onScrollGeometryChange(for: Bool.self) { geometry in
-                geometry.contentOffset.y + geometry.containerSize.height >= geometry.contentSize.height - 40
-            } action: { _, atBottom in
-                isAtBottom = atBottom
-            }
-            .onChange(of: contentVersion) {
-                guard isAtBottom else { return }
-                withAnimation { proxy.scrollTo(Self.bottomID, anchor: .bottom) }
-            }
-            .overlay(alignment: .bottom) {
-                if !isAtBottom {
-                    Button {
-                        withAnimation { proxy.scrollTo(Self.bottomID, anchor: .bottom) }
-                    } label: {
-                        Label("Na żywo", systemImage: "arrow.down")
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .padding()
+                ForEach(segments) { segment in
+                    Text(segment.text)
+                        .font(.body)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .textSelection(.enabled)
                 }
+                ForEach(draft.items, id: \.startSample) { item in
+                    DraftItemView(item: item)
+                }
+            }
+            .padding(.horizontal)
+            .padding(.top)
+            // Gap between the last line and the buttons below.
+            .padding(.bottom, 28)
+        }
+        .scrollPosition($position)
+        // Keeps the bottom in place when the content grows while following.
+        .defaultScrollAnchor(.bottom, for: .sizeChanges)
+        .onScrollGeometryChange(for: Bool.self) { geometry in
+            geometry.contentOffset.y + geometry.containerSize.height >= geometry.contentSize.height - 24
+        } action: { _, atBottom in
+            isAtBottom = atBottom
+        }
+        .onScrollPhaseChange { _, phase in
+            switch phase {
+            case .interacting:
+                // The user grabbed the transcript: stop following.
+                isFollowing = false
+            case .idle:
+                // A scroll that ends at the bottom resumes following.
+                if isAtBottom { isFollowing = true }
+            default:
+                break
+            }
+        }
+        .onChange(of: contentVersion) {
+            guard isFollowing else { return }
+            position.scrollTo(edge: .bottom)
+        }
+        .overlay(alignment: .bottom) {
+            if !isFollowing {
+                Button {
+                    isFollowing = true
+                    withAnimation { position.scrollTo(edge: .bottom) }
+                } label: {
+                    Label("Na żywo", systemImage: "arrow.down")
+                }
+                .buttonStyle(.borderedProminent)
+                .padding(.bottom, 12)
+                .accessibilityHint("Przewija do najnowszego tekstu i dalej go śledzi")
             }
         }
     }
-
-    private static let bottomID = "bottom"
 }
 
 /// One stretch of live draft text: grey, may still change (FR-2). The stretch
