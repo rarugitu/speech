@@ -1,0 +1,32 @@
+# Xcode / Swift
+.DS_Store
+build/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+.build/
+.swiftpm/
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# Models: fetched at build time by script, never committed (PRD §9)
+Models/
+*.mlmodelc/
+*.mlpackage/
+*.mlmodel
+
+# Test recordings and transcripts: private, development only (PRD M0)
+TestData/
+*.wav
+*.m4a
+*.mp3
+*.flac
+*.caf
+*.aiff
+*.ogg
+
+# Secrets
+.env
+*.p12
+*.mobileprovision
