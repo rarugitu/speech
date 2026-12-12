@@ -6,7 +6,7 @@ Status: content draft. Facts about FluidAudio and the models were checked on 202
 Changes in v0.4 (owner Q&A, 2026-12-12):
 - Speaker labels are dropped (D11). G5, FR-20 to FR-23, the speaker models and the speaker milestone (old M4) are gone, and old M5 is now M4. Accuracy of the text is the top requirement.
 - Audio is kept until it is transcribed, then deleted (D4 changed). It goes to a rolling buffer on disk, so a crash no longer loses recorded speech.
-- iCloud sync is dropped (D6, FR-50). The owner has no paid Apple Developer Program and no Apple ID (D3, R10).
+- iCloud sync is dropped (D6, FR-50). No paid Apple Developer Program (D3, R10). Update: the first device install showed Xcode needs a signing team, so the app is signed with a free Personal Team (D3, R10).
 - The app's interface is in Polish (D10).
 - Most sessions are mainly in one language, and Polish speech often contains English words. There is no language lock (D5, FR-10).
 - Live words run only while the transcript is on screen. The battery target is split into screen locked and screen on (FR-2, NFR-3).
@@ -57,7 +57,7 @@ Speech recognition: Parakeet Ultra, a retrained version of NVIDIA's Parakeet TDT
 |---|---|---|
 | D1 | Recognition is Parakeet Ultra through FluidAudio (Core ML on the Neural Engine). Ultra is moondream's retraining of Parakeet TDT 0.6B v3, with the same architecture, 25 languages and API. | Owner decisions, 2026-12-12: first Parakeet v3 through FluidAudio, then Ultra for its accuracy (Polish word error rate on FLEURS 5.5% vs 6.7%). Fallback: Parakeet v3, a one-line change. |
 | D2 | Fully offline. All models ship inside the app and load from the app bundle with `AsrModels.load(from:)`. FluidAudio's offline mode is switched on at startup (`ModelHub.offlineMode = true`), so it refuses every download. | With offline mode on, a missing model file raises an error that lists the missing files, instead of starting a download. |
-| D3 | Private distribution: installed from Xcode onto the owner's iPhone, with Developer Mode on. No App Store, no TestFlight, no paid Apple Developer Program, no Apple ID. | Owner, 2026-12-12. See R10. |
+| D3 | Private distribution: installed from Xcode onto the owner's iPhone, with Developer Mode on, signed with a free Apple Account's Personal Team. No App Store, no TestFlight, no paid Apple Developer Program. | Owner, 2026-12-12. First planned without any Apple ID; the first device install showed Xcode requires a team, so Personal Team was chosen. Installs expire after 7 days (R10). |
 | D4 | Audio is kept only until it is transcribed. It goes to a rolling buffer in the app's own storage, and each stretch's audio is deleted as soon as its confirmed text is saved. Nothing is kept for playback or later processing. | Owner, 2026-12-12. This replaces "audio is never stored". Usually only a few seconds of audio are on disk. After a crash, leftover audio is transcribed at the next launch, then deleted. |
 | D5 | Languages are Polish and English. English words often appear inside Polish sentences. There is no language lock. | Owner, 2026-12-12. Ultra detects the language itself and has no language setting. |
 | D6 | Transcripts are stored on the device only. There is no sync. | Owner, 2026-12-12: iCloud sync dropped. |
@@ -172,7 +172,7 @@ M0 measures the draft-pass options on the owner's iPhone:
 ## 9. Architecture and technology
 
 - **App:** SwiftUI, Swift 6, minimum iOS 26 (assumption: M0 checks the iOS version on the phone). Runs on an iPhone 16 Pro or newer (D9). Interface in Polish (D10). FluidAudio itself needs iOS 17 or later.
-- **FluidAudio:** Apache 2.0 licence. Added with Swift Package Manager at a pinned version (0.17.7 is the version its README gives on 2026-12-12), with the smallest package trait that includes speech recognition and VAD. v0.3 named `Diarizer`, which also builds diarization (no longer needed); M0 checks whether a smaller trait exists. Package traits need Swift 6.2 / Xcode 26. Text-to-speech and the NeMo text-normalisation engine, which has no Polish anyway, are left out.
+- **FluidAudio:** Apache 2.0 licence. Added with Swift Package Manager at a pinned version (0.17.7 is the version its README gives on 2026-12-12), through the local wrapper package `Packages/MowaEngine`, which declares it with `traits: []`. FluidAudio 0.17.7 has a single package trait, `NemoTextProcessing` (on by default), and switching it off leaves out the NeMo text-normalisation engine, which has no Polish anyway. (v0.3 wrongly named a `Diarizer` trait.) Package traits need Swift 6.2 / Xcode 26.
 - **Models:** shipped in the app bundle and loaded from there.
 
   | Model | Used for | Size, about | Licence |
@@ -261,7 +261,7 @@ The custom vocabulary editor, settings, the About page with licences, and the Li
 | R7 | FluidAudio is young and its API changes quickly. Ultra's encoder is int8, and FluidAudio's published Ultra results come from Macs. One of its int8 models failed to load on the iPhone 14 Pro's A16 chip (issue #828). Newer chips weren't reported either way. | Pin the version. M0 loads Ultra on the owner's phone first. Fallback: Parakeet v3, whose encoder isn't int8. |
 | R8 | iOS 27 introduced Core AI as Core ML's successor, and FluidAudio is built on Core ML. FluidInference already publishes Core AI versions of some models (e.g. Nemotron Unified). | Low risk for a private app. Watch FluidAudio releases. |
 | R9 | Licences, checked 2026-12-12. FluidAudio: Apache 2.0. Parakeet Ultra and v3: CC-BY-4.0, though NVIDIA's own page cites its Open Model License for v3. Nemotron Unified: OpenMDW-1.1. Silero VAD: MIT. Parakeet CTC 110M: CC-BY-4.0. | All allow private use. List every model with attribution on the About page. |
-| R10 | App signing. The owner installs from Xcode without an Apple ID (D3). Xcode normally needs a signing team before it installs on an iPhone; a free Apple ID's "Personal Team" is enough, but its installs expire after 7 days (reinstalling keeps the transcripts). | Confirm with the hello-world install at the start of M0. If Xcode insists on a team, the owner decides how to sign. |
+| R10 | App signing with a free Personal Team (D3). The install expires after 7 days and the app then won't open until it is run from Xcode again. Free teams also limit capabilities and the number of apps per device. | Settled 2026-12-12: Xcode required a team, Personal Team chosen. Reinstall from Xcode at least weekly; reinstalling over the app keeps the transcripts as long as the bundle ID and team stay the same. Don't delete the app from the phone: that deletes the transcripts (export first, FR-47). |
 | R11 | The build loop. iOS apps need macOS and Xcode, and some checks need the real phone. | The loop runs on the owner's Mac and on GitHub Actions macOS runners, and the owner signs off device checks. |
 | R12 | First-launch model preparation on the Neural Engine. FluidAudio measured about 3.5 s for Parakeet v3 on an iPhone 16 Pro Max. Ultra's encoder is a little bigger. | Low. Show a short progress indicator. |
 | R13 | iOS ending the app in the background. With 0.7–1.9 GB of models loaded, a locked session is an early candidate when iOS needs memory, e.g. when the camera opens. Recording stops until the app is opened again. | Test in M0. Unload the draft model while locked, since the draft doesn't run then (FR-2). Crash recovery (NFR-8) keeps everything recorded up to that point. |
@@ -273,7 +273,7 @@ None.
 
 Answered on 2026-12-12:
 - **Q1** Which iPhone: an iPhone 16 Pro or newer (D9). M0 checks the iOS version on the phone.
-- **Q2** No paid Apple Developer Program and no Apple ID. iCloud sync is dropped (D3, D6, R10).
+- **Q2** No paid Apple Developer Program. Signed with a free Personal Team, since Xcode requires a team (D3, R10). iCloud sync is dropped (D6).
 - **Q3** English words appear inside Polish sentences. Most sessions are mainly in one language. No language lock (D5, FR-10).
 - **Q4** Speaker labels are dropped. Audio is kept only until it is transcribed (D4, D11).
 - **Q5** The interface is in Polish (D10).

@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  core-tests:
+    name: MowaCore tests (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      # The repo uses SHA-256 object IDs, which actions/checkout can't fetch yet.
+      - name: Checkout (SHA-256 repo)
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git -c http.extraheader="AUTHORIZATION: bearer ${{ github.token }}" fetch -q --depth 1 origin "${GITHUB_SHA}"
+          git checkout -q FETCH_HEAD
+      - uses: swift-actions/setup-swift@v2
+        with:
+          swift-version: "6.0"
+      - name: swift test
+        working-directory: Packages/MowaCore
+        run: swift test
+
+  ios-build:
+    name: iOS build and app tests (simulator)
+    # Needs Xcode 26 (Swift 6.2 package traits, iOS 26 SDK). If the macos-26
+    # label isn't available, use `macos-15` and add a step:
+    #   sudo xcode-select -s /Applications/Xcode_26.0.app
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      # The repo uses SHA-256 object IDs, which actions/checkout can't fetch yet.
+      - name: Checkout (SHA-256 repo)
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git -c http.extraheader="AUTHORIZATION: bearer ${{ github.token }}" fetch -q --depth 1 origin "${GITHUB_SHA}"
+          git checkout -q FETCH_HEAD
+      - name: Xcode version
+        run: xcodebuild -version
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate project
+        # No models in CI: an empty Models folder keeps the resource reference valid.
+        run: |
+          mkdir -p Models
+          xcodegen generate
+      - name: Build for simulator
+        run: |
+          xcodebuild -project Mowa.xcodeproj -scheme Mowa \
+            -destination 'generic/platform=iOS Simulator' \
+            -configuration Debug build CODE_SIGNING_ALLOWED=NO
+      - name: Run app tests
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          for runtime, items in devices.items():
+              if "iOS" in runtime:
+                  for d in items:
+                      if d["name"].startswith("iPhone"):
+                          print(d["udid"]); sys.exit(0)
+          sys.exit(1)')
+          xcodebuild -project Mowa.xcodeproj -scheme Mowa \
+            -destination "id=$UDID" test CODE_SIGNING_ALLOWED=NO

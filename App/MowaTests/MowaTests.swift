@@ -1,0 +1,57 @@
+import Testing
+import Foundation
+import SwiftData
+import MowaCore
+@testable import Mowa
+
+@MainActor
+struct TranscriptSinkTests {
+    @Test func appendSavesSegmentAndUpdatesSession() async throws {
+        let container = PersistenceStack.makeContainer(inMemory: true)
+        let session = SessionRecord(startedAt: .now)
+        container.mainContext.insert(session)
+        try container.mainContext.save()
+
+        let sink = SwiftDataTranscriptSink(modelContainer: container)
+        try await sink.append(ConfirmedSegment(
+            sessionID: session.id,
+            startSample: 0,
+            endSample: Int64(2 * AudioSpec.sampleRate),
+            text: "Żółw idzie powoli przez łąkę.",
+            spokenAt: .now
+        ))
+
+        let fetched = try ModelContext(container).fetch(FetchDescriptor<SessionRecord>()).first
+        let saved = try #require(fetched)
+        #expect(saved.segments.count == 1)
+        #expect(saved.wordCount == 5)
+        #expect(saved.durationSeconds == 2)
+        #expect(!saved.title.isEmpty)
+        #expect(saved.segments.first?.originalText == "Żółw idzie powoli przez łąkę.")
+        #expect(CoreBridge.matches(query: "zolw laka", session: saved) || CoreBridge.matches(query: "zolw", session: saved))
+    }
+
+    @Test func emptySessionIsDeletedOnFinish() async throws {
+        let container = PersistenceStack.makeContainer(inMemory: true)
+        let session = SessionRecord(startedAt: .now)
+        container.mainContext.insert(session)
+        try container.mainContext.save()
+
+        let sink = SwiftDataTranscriptSink(modelContainer: container)
+        let kept = try await sink.finishSession(session.id, recordedSeconds: 3)
+        #expect(kept == false)
+        #expect(try ModelContext(container).fetch(FetchDescriptor<SessionRecord>()).isEmpty)
+    }
+}
+
+struct PolishFormatTests {
+    @Test(arguments: [(1, "1 słowo"), (2, "2 słowa"), (4, "4 słowa"), (5, "5 słów"), (12, "12 słów"), (22, "22 słowa"), (0, "0 słów")])
+    func wordPlurals(count: Int, expected: String) {
+        #expect(PolishFormat.words(count) == expected)
+    }
+
+    @Test func clock() {
+        #expect(PolishFormat.clock(65) == "01:05")
+        #expect(PolishFormat.clock(3723) == "1:02:03")
+    }
+}

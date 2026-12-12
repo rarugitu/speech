@@ -1,0 +1,114 @@
+# XcodeGen spec for Mowa. Generate the Xcode project on the Mac with:
+#   xcodegen generate
+# Mowa.xcodeproj is generated: edit this file, not the project.
+name: Mowa
+options:
+  bundleIdPrefix: com.rarugitu
+  deploymentTarget:
+    iOS: "26.0"
+  developmentLanguage: pl
+  createIntermediateGroups: true
+  # Package traits (FluidAudio opt-out via MowaEngine) need Xcode 26 / Swift 6.2.
+  xcodeVersion: "26.0"
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+
+packages:
+  MowaCore:
+    path: Packages/MowaCore
+  MowaEngine:
+    path: Packages/MowaEngine
+
+targets:
+  Mowa:
+    type: application
+    platform: iOS
+    sources:
+      - path: App/Mowa
+      # Models fetched by scripts/fetch-models.sh, bundled as a folder reference
+      # so the app contains Models/<repo>/... (PRD D2). Optional so the project
+      # still generates without them (CI); the pre-build script below checks.
+      - path: Models
+        type: folder
+        optional: true
+        buildPhase: resources
+    dependencies:
+      - package: MowaCore
+      - package: MowaEngine
+    info:
+      path: App/Generated/Info.plist
+      properties:
+        CFBundleDevelopmentRegion: pl
+        CFBundleDisplayName: Mowa
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false
+        LSRequiresIPhoneOS: true
+        NSMicrophoneUsageDescription: "Mowa zamienia Twoją mowę na tekst na tym iPhonie, bez internetu. Dźwięk jest usuwany zaraz po zamianie na tekst."
+        UIBackgroundModes: [audio]
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIRequiredDeviceCapabilities: [arm64]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.rarugitu.mowa
+        PRODUCT_NAME: Mowa
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Automatic
+        # Left empty on purpose: the owner picks the signing team in Xcode on
+        # the Mac (PRD D3, R10). Never commit a team ID or provisioning profile.
+        DEVELOPMENT_TEAM: ""
+        # The model check below reads $SRCROOT/Models.
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+    preBuildScripts:
+      - name: Check bundled models
+        basedOnDependencyAnalysis: false
+        script: |
+          MODELS_DIR="${SRCROOT}/Models"
+          if [ ! -d "$MODELS_DIR" ] || [ -z "$(ls -A "$MODELS_DIR" 2>/dev/null)" ]; then
+            MSG="Brak modeli w ${MODELS_DIR} - uruchom scripts/fetch-models.sh. / Models missing in ${MODELS_DIR} - run scripts/fetch-models.sh."
+            if [ "${PLATFORM_NAME}" = "iphonesimulator" ]; then
+              mkdir -p "$MODELS_DIR"
+              echo "warning: ${MSG} (simulator build continues without models)"
+            else
+              echo "error: ${MSG}"
+              exit 1
+            fi
+          fi
+
+  MowaTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: App/MowaTests
+    dependencies:
+      - target: Mowa
+      - package: MowaCore
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.rarugitu.mowa.tests
+        DEVELOPMENT_TEAM: ""
+
+schemes:
+  Mowa:
+    build:
+      targets:
+        Mowa: all
+        MowaTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - MowaTests
+    archive:
+      config: Release
