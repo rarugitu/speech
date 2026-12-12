@@ -67,7 +67,7 @@ targets:
         DEVELOPMENT_TEAM: ""
         # The model check below reads $SRCROOT/Models.
         ENABLE_USER_SCRIPT_SANDBOXING: NO
-        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     preBuildScripts:
       - name: Check bundled models
         basedOnDependencyAnalysis: false

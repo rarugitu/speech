@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3A1F6E"/>
+      <stop offset="0.55" stop-color="#24154F"/>
+      <stop offset="1" stop-color="#0C0A26"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.3" cy="0.25" r="0.6">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.12"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="hair" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#6A4DFF"/>
+      <stop offset="1" stop-color="#2B1F8F"/>
+    </linearGradient>
+    <linearGradient id="iris" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1B1464"/>
+      <stop offset="0.55" stop-color="#3D7BFF"/>
+      <stop offset="1" stop-color="#7FF3FF"/>
+    </linearGradient>
+    <linearGradient id="bubbleDots" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#3A1F6E"/>
+      <stop offset="1" stop-color="#7A5CFF"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+  <rect width="1024" height="1024" fill="url(#glow)"/>
+
+  <!-- sparkles -->
+  <g fill="#FFFFFF">
+    <path d="M150 170 l14 40 l40 14 l-40 14 l-14 40 l-14 -40 l-40 -14 l40 -14 z" opacity="0.95"/>
+    <path d="M880 560 l10 28 l28 10 l-28 10 l-10 28 l-10 -28 l-28 -10 l28 -10 z" opacity="0.9"/>
+    <path d="M90 520 l8 22 l22 8 l-22 8 l-8 22 l-8 -22 l-22 -8 l22 -8 z" opacity="0.8"/>
+    <circle cx="300" cy="120" r="9" opacity="0.8"/>
+    <circle cx="930" cy="760" r="8" opacity="0.7"/>
+  </g>
+
+  <!-- head, tilted -->
+  <g transform="translate(-15 25) rotate(-12 445 560)">
+    <!-- back hair -->
+    <path d="M150 560 C150 330 300 250 445 250 C590 250 740 330 740 560 L740 860 Q740 905 695 905 L640 905 Q605 905 605 860 L600 700 L290 700 L285 860 Q285 905 250 905 L195 905 Q150 905 150 860 Z" fill="url(#hair)"/>
+
+    <!-- face -->
+    <path d="M215 540 C215 400 320 330 445 330 C570 330 675 400 675 540 C675 690 560 800 445 800 C330 800 215 690 215 540 Z" fill="#FFE9DD"/>
+
+    <!-- bangs -->
+    <path d="M188 540 C180 360 300 268 445 268 C590 268 710 360 702 540 Q680 470 630 455 Q610 520 560 520 Q560 450 500 440 Q470 500 420 505 Q430 440 380 435 Q340 500 290 505 Q300 455 250 460 Q205 480 188 540 Z" fill="url(#hair)"/>
+    <!-- glossy hair shine -->
+    <path d="M300 335 C360 300 450 292 540 308" stroke="#FFFFFF" stroke-opacity="0.75" stroke-width="20" fill="none" stroke-linecap="round"/>
+    <path d="M575 318 C600 325 620 335 640 350" stroke="#FFFFFF" stroke-opacity="0.75" stroke-width="20" fill="none" stroke-linecap="round"/>
+
+    <!-- sparkly eyes -->
+    <g id="eye">
+      <ellipse cx="350" cy="600" rx="52" ry="68" fill="url(#iris)"/>
+      <ellipse cx="350" cy="600" rx="52" ry="68" fill="none" stroke="#1B1464" stroke-width="8"/>
+      <circle cx="330" cy="575" r="20" fill="#FFFFFF"/>
+      <circle cx="368" cy="634" r="9" fill="#FFFFFF"/>
+      <circle cx="372" cy="580" r="6" fill="#FFFFFF" opacity="0.9"/>
+      <path d="M288 552 Q350 500 412 556" stroke="#1B1464" stroke-width="16" fill="none" stroke-linecap="round"/>
+      <path d="M292 552 l-24 -6" stroke="#1B1464" stroke-width="12" stroke-linecap="round"/><path d="M300 540 l-18 -16" stroke="#1B1464" stroke-width="11" stroke-linecap="round"/>
+    </g>
+    <use href="#eye" transform="translate(890 0) scale(-1 1)"/>
+
+    <!-- blush -->
+    <ellipse cx="278" cy="688" rx="40" ry="19" fill="#FF6F9C" opacity="0.8"/>
+    <ellipse cx="612" cy="688" rx="40" ry="19" fill="#FF6F9C" opacity="0.8"/>
+
+    <!-- big happy open smile -->
+    <path d="M375 688 Q445 702 515 688 Q505 770 445 774 Q385 770 375 688 Z" fill="#C2185B"/>
+    <path d="M405 742 Q445 720 485 742 Q470 772 445 774 Q420 772 405 742 Z" fill="#FF8FA6"/>
+    <path d="M382 690 Q445 704 508 690 L505 706 Q445 718 385 706 Z" fill="#FFFFFF"/>
+  </g>
+
+  <!-- speech bubble -->
+  <path d="M640 110 h220 a75 75 0 0 1 75 75 v105 a75 75 0 0 1 -75 75 h-120 l-80 85 l15 -85 h-35 a75 75 0 0 1 -75 -75 v-105 a75 75 0 0 1 75 -75 z" fill="#FFFFFF"/>
+  <circle cx="680" cy="237" r="26" fill="url(#bubbleDots)"/>
+  <circle cx="750" cy="237" r="26" fill="url(#bubbleDots)"/>
+  <circle cx="820" cy="237" r="26" fill="url(#bubbleDots)"/>
+</svg>
