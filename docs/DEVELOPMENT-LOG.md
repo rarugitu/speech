@@ -176,6 +176,25 @@ Built per PRD §8.2's decision rule: try option A first (rerun Parakeet Ultra on
 4. Locking the screen or leaving the recording view stops drafts: the draft run count stops rising.
 5. Turning "Tekst na żywo" off: no grey text, and confirmed text still arrives.
 
+### M2 measurements on the phone (2026-12-12, ~20 min session, live text on)
+
+| Metric | Result | Target | |
+|---|---|---|---|
+| Live text, median / p90 | 0.15 s / **0.21 s** | ≤ 1.0 s (NFR-1) | ✅ |
+| Final text, median / p90 | 0.74 s / **1.53 s** | ≤ 2.0 s after a pause (NFR-1) | ✅ |
+| Recognizer speed | 61× real time | | |
+| Live refreshes | 1203 (11 skipped) | | |
+| Final stretches | 134 | | |
+| Model load (warm launch) | 0.13 s | NFR-9 | ✅ |
+| Battery | 80 % → 80 % in 20 min ("0.0 %/h") | ≤ 25 %/h screen on | ⚠️ not reliable yet |
+
+- **NFR-1 is met by option A with a wide margin**, so option B isn't needed for speed.
+- **The battery reading isn't trustworthy yet:**
+  - the phone sat at exactly 80 %, which is the iPhone's charge limit, so it was probably on power (connected to the Mac);
+  - iOS may round `UIDevice.batteryLevel` to 5 % steps, so 20 minutes is too short.
+  - **Redo it:** unplugged, starting above 80 %, at least 60 minutes. Cross-check with iPhone Settings → Battery → per-app use.
+- Memory over 3 hours: not measured. The app doesn't show memory use yet.
+
 ### M2 observations on the phone
 
 - At the start of each stretch the grey draft often comes out as **English-sounding words**, and it turns into correct Polish after a second or two. The cause: Parakeet Ultra detects the language from the audio, and the first draft has only ~0.3 s of it. Saved text is unaffected because it uses the whole stretch. The owner considers it almost a non-issue.
