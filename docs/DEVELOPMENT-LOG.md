@@ -15,7 +15,7 @@ Last updated: 2026-12-12.
 | Repo | `github.com/rarugitu/speech` (public, Apache-2.0). `main` = everything (M1 squash-merged 2026-12-12); `prd` = working branch for the next changes. |
 | Core logic (`Packages/MowaCore`) | Done for M1. 24 tests pass (Linux, Swift 6.0.3). |
 | Engine (`Packages/MowaEngine`) | Written for M1. Compiles in Xcode. Not yet tested on the phone. |
-| iOS app (`App/`) | M1 screens plus the cheap parts of M3. **Builds in Xcode** ("Build Succeeded"). |
+| iOS app (`App/`) | M1 screens plus the cheap parts of M3. **Builds in Xcode**. M2 (live words, option A) written on `prd`, not built yet. |
 | Models | Downloaded into `Models/` (not in git), pinned and checksummed in `models.lock`. |
 | Signing | Free **Personal Team** (Xcode required a team). Installs expire after 7 days. |
 | First run on the iPhone | **Works end to end.** Models load (~11 s on first launch only, fast after that), and text appears after each pause. |
@@ -150,6 +150,38 @@ Running on the phone:
 - Console lines that are **harmless iOS noise** and can be ignored: `cannot add handler to 0 from 0 - dropping`, `_dictationButton not yet initialized…`, `Decomposition of 'bounds'/'position'…`, `UIContextMenuInteraction updateVisibleMenuWithBlock…`, `non-launching port…PointerUI`, `Reading from public effective user settings`.
 - **Dictation works:** text appears after a pause (M1's core flow on the real phone). Owner's first impression: **about 90–95 % of words right** (roughly 5–10 % word error rate, in line with Ultra's 5.5 % on the Polish FLEURS benchmark). Informal: the M0 test set gives the real number.
 
+## 7a. M2: live words, option A (2026-12-12, on `prd`)
+
+Built per PRD §8.2's decision rule: try option A first (rerun Parakeet Ultra on the stretch being spoken), measure it on the phone, and only move to option B (Nemotron Unified, +1.2 GB) if it's too slow or uses too much battery.
+
+- **Core** (`DictationPipeline`):
+  - `setDraftMode(_:)`, `draftUpdates()` and `metricsSnapshot()`.
+  - A draft refreshes every 0.75 s (normal), 1.5 s (reduced) or 3 s (minimal), and only while a stretch is open.
+  - **Final text has priority:** a draft is skipped while saved text is waiting, and never runs twice at once.
+  - Grey items stay until their confirmed text is saved, then disappear.
+  - Metrics: draft and final latency (p50/p90), recognizer real-time factor, run and skip counts.
+  - 6 new tests, 30 in total.
+- **App:**
+  - Grey live text under the confirmed text, and auto-scroll follows it.
+  - Drafts run **only while the app is active, the recording screen is visible, and "Tekst na żywo" is on** (FR-2).
+  - Heat (NFR-4): fair → reduced, serious → minimal, critical → off, with a note on screen. Recording never stops.
+  - Battery log of the last 10 sessions in %/h (NFR-3). A %/h figure needs at least 5 minutes off the charger.
+  - Settings → Diagnostyka shows latencies against NFR-1 (1.0 s / 2.0 s) and battery against NFR-3 (15 %/h locked, 25 %/h screen on).
+- **New file** `App/Mowa/Support/BatteryLog.swift`: run `xcodegen generate` before building.
+
+**What to measure on the phone (decides option A vs B):**
+1. Grey words appear while you speak and turn black after a pause. There should be no duplicated or flickering stretch.
+2. Diagnostyka: draft latency p90 ≤ 1.0 s, final latency p90 ≤ 2.0 s.
+3. Battery: one ≥ 30 min session with the screen on and live text (target ≤ 25 %/h), and one with the screen locked (≤ 15 %/h).
+4. Locking the screen or leaving the recording view stops drafts: the draft run count stops rising.
+5. Turning "Tekst na żywo" off: no grey text, and confirmed text still arrives.
+
+### M2 observations on the phone
+
+- At the start of each stretch the grey draft often comes out as **English-sounding words**, and it turns into correct Polish after a second or two. The cause: Parakeet Ultra detects the language from the audio, and the first draft has only ~0.3 s of it. Saved text is unaffected because it uses the whole stretch. The owner considers it almost a non-issue.
+  - Possible later tweak, not done: start drafts only after ~1 s of speech.
+- **Change made:** the recognizer now passes `language: .polish` to FluidAudio, for both drafts and saved text. This enables FluidAudio's `TokenLanguageFilter` for the **Latin alphabet** only, which stops short Polish clips leaking Cyrillic letters (FluidAudio issue #512). It can't tell English from Polish, so English words are unaffected.
+
 ## 8. CI
 
 `.github/workflows/ci.yml`:
@@ -177,7 +209,7 @@ Running on the phone:
    - VAD threshold tuning (0.5 vs FluidAudio's 0.85);
    - live-words options A and B (D8).
 3. Check CI and fix whatever its first run reports.
-4. Then M2 (live words), the rest of M3 (export all, FR-47), and M4 (vocabulary, Live Activity).
+4. M2 option A is written: build it and measure (§7a). Then the rest of M3 (export all, FR-47) and M4 (vocabulary, Live Activity).
 
 Known rough edges to watch for:
 - The `.record` audio category silences music from other apps while recording.

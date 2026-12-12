@@ -55,3 +55,21 @@ struct PolishFormatTests {
         #expect(PolishFormat.clock(3723) == "1:02:03")
     }
 }
+
+@Suite("Battery log (NFR-3)")
+struct BatteryMeasurementTests {
+    @Test func percentPerHour() {
+        let entry = BatteryMeasurement(startedAt: .now, durationSeconds: 1800, startLevel: 0.80,
+                                       endLevel: 0.74, liveTextUsed: false, wasCharging: false)
+        #expect(abs((entry.percentPerHour ?? 0) - 12) < 0.01)
+    }
+
+    @Test func shortOrChargingSessionsHaveNoRate() {
+        let short = BatteryMeasurement(startedAt: .now, durationSeconds: 120, startLevel: 0.8,
+                                       endLevel: 0.79, liveTextUsed: true, wasCharging: false)
+        let charging = BatteryMeasurement(startedAt: .now, durationSeconds: 3600, startLevel: 0.5,
+                                          endLevel: 0.6, liveTextUsed: true, wasCharging: true)
+        #expect(short.percentPerHour == nil)
+        #expect(charging.percentPerHour == nil)
+    }
+}

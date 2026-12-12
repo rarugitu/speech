@@ -10,6 +10,11 @@ import Foundation
 /// persistently failing recognizer can't make the buffer grow for hours. Errors from the
 /// sink (the database) are fatal: the audio stays on disk for `recover`, and the status
 /// switches to `.failed`.
+///
+/// Live draft (M2, option A of PRD §8.2): while `setDraftMode` is not `.off`, the same
+/// recognizer is rerun on the open stretch every `mode.interval` seconds and the result is
+/// published through `draftUpdates()`. Final text always has priority: a draft is skipped
+/// while any finished stretch waits for the final pass, and at most one draft runs at a time.
 public actor DictationPipeline {
     public let sessionID: UUID
     public let startedAt: Date
@@ -37,6 +42,8 @@ public actor DictationPipeline {
         var start: Int64
         var end: Int64
         var spokenAt: Date
+        /// Wall-clock time of the stretch's last sample (for final-latency metrics).
+        var endedAt: Date
     }
 
     private var jobs: AsyncStream<Job>.Continuation?
@@ -48,6 +55,31 @@ public actor DictationPipeline {
     private var status = PipelineStatus(state: .idle)
     private var lastStatusEmit = Date.distantPast
     private var subscribers: [UUID: AsyncStream<PipelineStatus>.Continuation] = [:]
+
+    // Live draft (M2).
+    private var draftMode: DraftMode = .off
+    private var draftTask: Task<Void, Never>?
+    private var draftRunning = false
+    /// The draft recognition in flight, if any (runs beside the tick loop).
+    private var draftRunTask: Task<Void, Never>?
+    /// Draft of the open stretch: its start sample, the sample the draft covers up to, text.
+    private var openDraft: (start: Int64, upTo: Int64, text: String)?
+    /// Drafts of closed stretches still waiting for their final text.
+    private var closedDrafts: [DraftSnapshot.Item] = []
+    private var lastDraftSnapshot = DraftSnapshot.empty
+    private var draftSubscribers: [UUID: AsyncStream<DraftSnapshot>.Continuation] = [:]
+    /// Tests shorten draft intervals with this factor.
+    private var draftIntervalScale: Double = 1
+
+    func setDraftIntervalScaleForTests(_ scale: Double) { draftIntervalScale = scale }
+
+    // Metrics (NFR-1).
+    private var metrics = PipelineMetrics()
+    private var draftLatencies: [Double] = []
+    private var finalLatencies: [Double] = []
+    private var recognizedAudioSeconds: Double = 0
+    private var recognizerSeconds: Double = 0
+    private static let maxMetricSamples = 500
 
     public init(
         sessionID: UUID,
@@ -105,6 +137,7 @@ public actor DictationPipeline {
         case .finished, .finishing: return
         case .idle:
             setState(.finished)
+            await stopDrafts()
             finishSubscribers()
             return
         default: break
@@ -113,6 +146,7 @@ public actor DictationPipeline {
         if case .failed = status.state { wasFailed = true } else { wasFailed = false }
         await endCapture()
         setState(wasFailed ? status.state : .finishing)
+        await stopDrafts()
         jobs?.finish()
         jobs = nil
         await finalPassTask?.value
@@ -141,6 +175,50 @@ public actor DictationPipeline {
     }
 
     public var currentStatus: PipelineStatus { status }
+
+    // MARK: - Live draft control
+
+    /// Turns the live draft on or off, or changes how often it refreshes. `.off` stops
+    /// scheduling drafts at once and publishes an empty snapshot.
+    public func setDraftMode(_ mode: DraftMode) {
+        guard status.state != .finished, status.state != .finishing else { return }
+        guard mode != draftMode else { return }
+        draftMode = mode
+        draftTask?.cancel()
+        draftTask = nil
+        if mode == .off {
+            openDraft = nil
+            closedDrafts.removeAll()
+            publishDraft()
+        } else {
+            draftTask = Task { await self.runDraftLoop() }
+        }
+    }
+
+    /// Draft stream for the UI. Emits the current snapshot immediately, then on changes.
+    public func draftUpdates() -> AsyncStream<DraftSnapshot> {
+        let (stream, continuation) = AsyncStream<DraftSnapshot>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        let id = UUID()
+        draftSubscribers[id] = continuation
+        continuation.yield(lastDraftSnapshot)
+        if status.state == .finished { continuation.finish() }
+        continuation.onTermination = { [weak self] _ in
+            guard let self else { return }
+            Task { await self.removeDraftSubscriber(id) }
+        }
+        return stream
+    }
+
+    /// Latency, speed and counters for diagnostics (NFR-1).
+    public func metricsSnapshot() -> PipelineMetrics {
+        var m = metrics
+        m.draftLatencyP50 = Self.percentile(draftLatencies, 0.5)
+        m.draftLatencyP90 = Self.percentile(draftLatencies, 0.9)
+        m.finalLatencyP50 = Self.percentile(finalLatencies, 0.5)
+        m.finalLatencyP90 = Self.percentile(finalLatencies, 0.9)
+        m.realTimeFactor = recognizerSeconds > 0 ? recognizedAudioSeconds / recognizerSeconds : nil
+        return m
+    }
 
     // MARK: - Capture
 
@@ -246,7 +324,12 @@ public actor DictationPipeline {
             guard case .stretchEnded(let start, let end, _) = event, end > start else { continue }
             pendingJobs += 1
             pendingJobSamples += end - start
-            jobs?.yield(Job(start: start, end: end, spokenAt: wallClock(at: start)))
+            jobs?.yield(Job(start: start, end: end, spokenAt: wallClock(at: start), endedAt: wallClock(at: end)))
+            if let draft = openDraft, draft.start == start {
+                closedDrafts.append(DraftSnapshot.Item(startSample: start, endSample: end, text: draft.text, isOpen: false))
+                openDraft = nil
+                publishDraft()
+            }
         }
         status.backlogSeconds = Double(pendingJobSamples) / Double(AudioSpec.sampleRate)
     }
@@ -287,13 +370,18 @@ public actor DictationPipeline {
             }
             do {
                 let samples = try buffer.read(sessionID: sessionID, from: job.start, to: job.end)
+                let began = Date()
                 let text = await Self.transcribeWithRetry(recognizer, samples)
+                recordRecognition(audioSamples: samples.count, seconds: Date().timeIntervalSince(began))
+                metrics.finalRuns += 1
                 if let text, !text.isEmpty {
                     try await sink.append(ConfirmedSegment(
                         sessionID: sessionID, startSample: job.start, endSample: job.end,
                         text: text, spokenAt: job.spokenAt))
+                    Self.appendCapped(&finalLatencies, Date().timeIntervalSince(job.endedAt))
                 }
                 advanceConfirmed(to: job.end)
+                removeClosedDraft(start: job.start)
             } catch {
                 setState(.failed("Zapis: \(error)"))
             }
@@ -311,6 +399,119 @@ public actor DictationPipeline {
             }
         }
         return nil
+    }
+
+    // MARK: - Live draft internals
+
+    private func runDraftLoop() async {
+        while !Task.isCancelled {
+            guard let interval = draftMode.interval else { return }
+            let nanos = UInt64(max(0.001, interval * draftIntervalScale) * 1_000_000_000)
+            do { try await Task.sleep(nanoseconds: nanos) } catch { return }
+            if Task.isCancelled { return }
+            draftTick()
+        }
+    }
+
+    private func draftTick() {
+        guard draftMode != .off, status.state == .recording, let start = segmenter.openStretchStart else { return }
+        if draftRunning || pendingJobs > 0 {
+            metrics.draftSkips += 1
+            return
+        }
+        let upTo = recorded
+        guard upTo - start >= Int64(Double(AudioSpec.sampleRate) * 0.3) else { return }
+        let from = max(start, upTo - Int64(AudioSpec.sampleRate) * Int64(config.maxStretch.rounded(.up)))
+        guard let samples = try? buffer.read(sessionID: sessionID, from: from, to: upTo), !samples.isEmpty else { return }
+
+        draftRunning = true
+        draftRunTask = Task { await self.runDraft(start: start, upTo: upTo, samples: samples) }
+    }
+
+    private func runDraft(start: Int64, upTo: Int64, samples: [Float]) async {
+        let began = Date()
+        let result = try? await recognizer.transcribe(samples: samples)
+        let finishedAt = Date()
+        draftRunning = false
+        draftRunTask = nil
+        recordRecognition(audioSamples: samples.count, seconds: finishedAt.timeIntervalSince(began))
+
+        guard draftMode != .off, status.state != .finishing, status.state != .finished else { return }
+        guard let text = result?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return }
+        metrics.draftRuns += 1
+        Self.appendCapped(&draftLatencies, finishedAt.timeIntervalSince(wallClock(at: upTo)))
+
+        if segmenter.openStretchStart == start {
+            if let current = openDraft, current.start == start, current.upTo > upTo { return }
+            openDraft = (start, upTo, text)
+        } else if let index = closedDrafts.firstIndex(where: { $0.startSample == start }) {
+            // The stretch closed while this draft ran; its final text isn't saved yet.
+            closedDrafts[index].text = text
+        } else {
+            return // Final text already saved (or the stretch was skipped).
+        }
+        publishDraft()
+    }
+
+    private func removeClosedDraft(start: Int64) {
+        let before = closedDrafts.count
+        closedDrafts.removeAll { $0.startSample == start }
+        if closedDrafts.count != before { publishDraft() }
+    }
+
+    private func currentDraftSnapshot() -> DraftSnapshot {
+        guard draftMode != .off else { return .empty }
+        var items = closedDrafts
+        if let open = openDraft {
+            items.append(DraftSnapshot.Item(startSample: open.start, endSample: open.upTo, text: open.text, isOpen: true))
+        }
+        items.sort { $0.startSample < $1.startSample }
+        return DraftSnapshot(items: items)
+    }
+
+    private func publishDraft() {
+        let snapshot = currentDraftSnapshot()
+        guard snapshot != lastDraftSnapshot else { return }
+        lastDraftSnapshot = snapshot
+        for continuation in draftSubscribers.values { continuation.yield(snapshot) }
+    }
+
+    private func stopDrafts() async {
+        let task = draftTask
+        draftTask = nil
+        task?.cancel()
+        await task?.value
+        await draftRunTask?.value
+        draftMode = .off
+        openDraft = nil
+        closedDrafts.removeAll()
+        publishDraft()
+    }
+
+    private func finishDraftSubscribers() {
+        for continuation in draftSubscribers.values { continuation.finish() }
+        draftSubscribers.removeAll()
+    }
+
+    private func removeDraftSubscriber(_ id: UUID) {
+        draftSubscribers[id] = nil
+    }
+
+    private func recordRecognition(audioSamples: Int, seconds: Double) {
+        recognizedAudioSeconds += Double(audioSamples) / Double(AudioSpec.sampleRate)
+        recognizerSeconds += seconds
+    }
+
+    static func appendCapped(_ values: inout [Double], _ value: Double) {
+        values.append(max(0, value))
+        if values.count > maxMetricSamples { values.removeFirst(values.count - maxMetricSamples) }
+    }
+
+    static func percentile(_ values: [Double], _ p: Double) -> Double? {
+        guard !values.isEmpty else { return nil }
+        let sorted = values.sorted()
+        let index = Int((Double(sorted.count - 1) * p).rounded())
+        return sorted[min(max(index, 0), sorted.count - 1)]
     }
 
     // MARK: - Status
@@ -333,6 +534,7 @@ public actor DictationPipeline {
         emitStatus(throttled: false)
         for continuation in subscribers.values { continuation.finish() }
         subscribers.removeAll()
+        finishDraftSubscribers()
     }
 
     private func removeSubscriber(_ id: UUID) {

@@ -3,6 +3,7 @@ import SwiftUI
 struct RootView: View {
     @Environment(SessionController.self) private var controller
     @AppStorage(SettingsKey.didCompleteOnboarding) private var didCompleteOnboarding = false
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         Group {
@@ -11,6 +12,10 @@ struct RootView: View {
             } else {
                 FirstLaunchView { didCompleteOnboarding = true }
             }
+        }
+        // Live text only while the app is in the foreground (FR-2).
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            controller.setAppActive(phase == .active)
         }
         .task(id: didCompleteOnboarding) {
             guard didCompleteOnboarding else { return }

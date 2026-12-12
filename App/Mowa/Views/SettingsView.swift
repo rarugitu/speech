@@ -1,20 +1,28 @@
 import SwiftUI
 import MowaEngine
 
-/// Settings (FR-61): timestamps, keep screen on, About, and diagnostics for
-/// the M0 measurements.
+/// Settings (FR-61): live text, timestamps, keep screen on, About, and
+/// diagnostics for the M0/M2 measurements (NFR-1, NFR-3).
 struct SettingsView: View {
     @Environment(SessionController.self) private var controller
     @Environment(\.dismiss) private var dismiss
     @AppStorage(SettingsKey.showTimestamps) private var showTimestamps = true
     @AppStorage(SettingsKey.keepScreenOn) private var keepScreenOn = false
+    @AppStorage(SettingsKey.liveText) private var liveText = true
     @State private var timings: [String: TimeInterval] = [:]
+    @State private var battery: [BatteryMeasurement] = []
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("Transkrypcja") {
+                Section {
+                    Toggle("Tekst na żywo", isOn: $liveText)
+                        .onChange(of: liveText) { controller.liveTextSettingChanged() }
                     Toggle("Pokazuj znaczniki czasu", isOn: $showTimestamps)
+                } header: {
+                    Text("Transkrypcja")
+                } footer: {
+                    Text("Tekst na żywo pokazuje słowa na szaro w trakcie mówienia, tylko gdy ekran sesji jest widoczny. Wyłączenie oszczędza baterię; tekst końcowy pojawia się wtedy po każdej przerwie.")
                 }
                 Section {
                     Toggle("Nie wygaszaj ekranu podczas sesji", isOn: $keepScreenOn)
@@ -35,6 +43,8 @@ struct SettingsView: View {
                 } footer: {
                     Text("Czasy przygotowania modeli przy ostatnim uruchomieniu.")
                 }
+                metricsSection
+                batterySection
             }
             .navigationTitle("Ustawienia")
             .navigationBarTitleDisplayMode(.inline)
@@ -47,6 +57,86 @@ struct SettingsView: View {
                 timings = await EngineProvider.shared.lastPreparationTimings
             }
         }
+    }
+
+    // MARK: - Measurements (NFR-1, NFR-3)
+
+    @ViewBuilder
+    private var metricsSection: some View {
+        Section {
+            if let m = controller.metrics {
+                latencyRow("Tekst na żywo – mediana", m.draftLatencyP50, target: nil)
+                latencyRow("Tekst na żywo – 90%", m.draftLatencyP90, target: 1.0)
+                latencyRow("Tekst końcowy – mediana", m.finalLatencyP50, target: nil)
+                latencyRow("Tekst końcowy – 90%", m.finalLatencyP90, target: 2.0)
+                LabeledContent("Szybkość rozpoznawania", value: m.realTimeFactor.map { String(format: "%.0f× czasu rzeczywistego", $0) } ?? "–")
+                LabeledContent("Odświeżenia na żywo", value: "\(m.draftRuns) (pominięte: \(m.draftSkips))")
+                LabeledContent("Fragmenty końcowe", value: "\(m.finalRuns)")
+            } else {
+                Text("Brak pomiarów. Nagraj sesję.")
+                    .foregroundStyle(.secondary)
+            }
+        } header: {
+            Text(controller.isSessionActive ? "Opóźnienia – bieżąca sesja" : "Opóźnienia – ostatnia sesja")
+        } footer: {
+            Text("Cele (NFR-1): tekst na żywo do 1,0 s, tekst końcowy do 2,0 s po przerwie, dla 90% przypadków.")
+        }
+    }
+
+    private func latencyRow(_ title: String, _ value: Double?, target: Double?) -> some View {
+        LabeledContent(title) {
+            if let value {
+                let text = String(format: "%.2f s", value)
+                if let target, value > target {
+                    Text(text).foregroundStyle(.orange)
+                } else {
+                    Text(text)
+                }
+            } else {
+                Text("–")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var batterySection: some View {
+        Section {
+            if battery.isEmpty {
+                Text("Brak pomiarów. Sesje dłuższe niż minuta zapisują zużycie baterii.")
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(battery) { entry in
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack {
+                        Text(entry.startedAt.formatted(date: .abbreviated, time: .shortened))
+                        Spacer()
+                        Text(percentText(entry))
+                            .foregroundStyle(isOverTarget(entry) ? .orange : .primary)
+                    }
+                    Text("\(PolishFormat.duration(entry.durationSeconds)) · \(Int((entry.startLevel * 100).rounded()))% → \(Int((entry.endLevel * 100).rounded()))% · \(entry.liveTextUsed ? "z tekstem na żywo" : "bez tekstu na żywo")")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        } header: {
+            Text("Bateria")
+        } footer: {
+            Text("Cele (NFR-3): do 15% na godzinę przy zablokowanym ekranie, do 25% na godzinę z włączonym ekranem i tekstem na żywo. Wiarygodne od ok. 30 minut nagrania; sesje podczas ładowania są pomijane.")
+        }
+        .task(id: controller.isSessionActive) {
+            battery = BatteryLog.load()
+        }
+    }
+
+    private func percentText(_ entry: BatteryMeasurement) -> String {
+        if entry.wasCharging { return "ładowanie" }
+        guard let perHour = entry.percentPerHour else { return "za krótka" }
+        return String(format: "%.1f%%/h", perHour)
+    }
+
+    private func isOverTarget(_ entry: BatteryMeasurement) -> Bool {
+        guard let perHour = entry.percentPerHour else { return false }
+        return perHour > (entry.liveTextUsed ? 25 : 15)
     }
 
     private var engineStateText: String {

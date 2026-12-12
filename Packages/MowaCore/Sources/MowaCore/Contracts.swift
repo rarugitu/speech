@@ -99,3 +99,85 @@ public struct PipelineStatus: Sendable, Equatable {
         self.inSpeech = inSpeech
     }
 }
+
+// MARK: - Live draft (M2, FR-2, option A)
+
+/// How often the live draft is refreshed. The app picks the mode from whether the
+/// transcript is on screen and from the phone's thermal state (NFR-4).
+public enum DraftMode: Sendable, Equatable, CaseIterable {
+    /// No draft: screen locked, app in background, transcript not visible, or critical heat.
+    case off
+    /// Refresh about every 0.75 s.
+    case normal
+    /// Refresh about every 1.5 s (phone getting warm).
+    case reduced
+    /// Refresh about every 3 s (phone hot).
+    case minimal
+
+    /// Seconds between draft refreshes; nil when off.
+    public var interval: Double? {
+        switch self {
+        case .off: return nil
+        case .normal: return 0.75
+        case .reduced: return 1.5
+        case .minimal: return 3.0
+        }
+    }
+}
+
+/// Grey text for speech that has no confirmed text yet. It replaces the previous
+/// snapshot entirely. Items are ordered by `startSample`; an item disappears when
+/// its stretch's confirmed text has been saved.
+public struct DraftSnapshot: Sendable, Equatable {
+    public struct Item: Sendable, Equatable {
+        public var startSample: Int64
+        public var endSample: Int64
+        public var text: String
+        /// True while the speaker is still in this stretch.
+        public var isOpen: Bool
+
+        public init(startSample: Int64, endSample: Int64, text: String, isOpen: Bool) {
+            self.startSample = startSample
+            self.endSample = endSample
+            self.text = text
+            self.isOpen = isOpen
+        }
+    }
+
+    public var items: [Item]
+
+    public init(items: [Item] = []) { self.items = items }
+
+    public static let empty = DraftSnapshot()
+}
+
+/// Measurements for M0/M2 (NFR-1), shown in the app's diagnostics.
+/// Latencies are wall-clock seconds; percentiles over the session so far.
+public struct PipelineMetrics: Sendable, Equatable {
+    /// From the newest audio included in a draft to that draft being published.
+    public var draftLatencyP50: Double?
+    public var draftLatencyP90: Double?
+    /// From the end of speech (end of the stretch's audio) to its confirmed text being saved.
+    /// Includes the 0.75 s pause detection, so it is directly comparable with NFR-1's 2.0 s.
+    public var finalLatencyP50: Double?
+    public var finalLatencyP90: Double?
+    /// Recognizer speed: seconds of audio per second of compute (higher is faster).
+    public var realTimeFactor: Double?
+    public var draftRuns: Int
+    /// Draft refreshes skipped because the recognizer was busy or the final pass had a backlog.
+    public var draftSkips: Int
+    public var finalRuns: Int
+
+    public init(draftLatencyP50: Double? = nil, draftLatencyP90: Double? = nil,
+                finalLatencyP50: Double? = nil, finalLatencyP90: Double? = nil,
+                realTimeFactor: Double? = nil, draftRuns: Int = 0, draftSkips: Int = 0, finalRuns: Int = 0) {
+        self.draftLatencyP50 = draftLatencyP50
+        self.draftLatencyP90 = draftLatencyP90
+        self.finalLatencyP50 = finalLatencyP50
+        self.finalLatencyP90 = finalLatencyP90
+        self.realTimeFactor = realTimeFactor
+        self.draftRuns = draftRuns
+        self.draftSkips = draftSkips
+        self.finalRuns = finalRuns
+    }
+}

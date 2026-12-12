@@ -37,7 +37,10 @@ public actor ParakeetRecognizer: SpeechRecognizer {
             audio.append(contentsOf: [Float](repeating: 0, count: minimum - audio.count))
         }
         var decoderState = TdtDecoderState.make(decoderLayers: await manager.decoderLayerCount)
-        let result = try await manager.transcribe(audio, decoderState: &decoderState)
+        // `.polish` turns on FluidAudio's TokenLanguageFilter for the Latin alphabet: it
+        // stops short Polish clips from coming out partly in Cyrillic (FluidAudio #512).
+        // It filters by alphabet only, so English words (also Latin) are unaffected.
+        let result = try await manager.transcribe(audio, decoderState: &decoderState, language: .polish)
         return result.text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }

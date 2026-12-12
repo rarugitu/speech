@@ -2,8 +2,8 @@ import SwiftUI
 import SwiftData
 import MowaCore
 
-/// The live session screen: controls, elapsed time, confirmed text (FR-1,
-/// FR-3, FR-8, FR-9). Live grey words come in M2.
+/// The live session screen: controls, elapsed time, confirmed text and live
+/// grey words (FR-1, FR-2, FR-3, FR-8, FR-9).
 struct RecordingView: View {
     @Environment(SessionController.self) private var controller
     @Environment(\.dismiss) private var dismiss
@@ -15,7 +15,7 @@ struct RecordingView: View {
                     .padding()
                 Divider()
                 if let id = controller.activeSessionID {
-                    LiveTranscriptView(sessionID: id)
+                    LiveTranscriptView(sessionID: id, draft: controller.draft)
                 } else {
                     Spacer()
                     idleMessage
@@ -47,6 +47,9 @@ struct RecordingView: View {
             }
         }
         .interactiveDismissDisabled(controller.isStopping)
+        // The draft runs only while this screen is shown (FR-2).
+        .onAppear { controller.setRecordingViewVisible(true) }
+        .onDisappear { controller.setRecordingViewVisible(false) }
     }
 
     // MARK: - Header
@@ -65,8 +68,20 @@ struct RecordingView: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
             }
+            if controller.isDraftSlowedByHeat {
+                Label(heatMessage, systemImage: "thermometer.sun")
+                    .font(.footnote)
+                    .foregroundStyle(.orange)
+                    .multilineTextAlignment(.center)
+            }
         }
         .frame(maxWidth: .infinity)
+    }
+
+    private var heatMessage: String {
+        controller.draftMode == .off
+            ? "Telefon jest gorący – tekst na żywo wstrzymany. Nagrywanie trwa dalej."
+            : "Telefon jest ciepły – tekst na żywo odświeża się rzadziej."
     }
 
     @ViewBuilder
@@ -169,25 +184,39 @@ struct RecordingView: View {
     }
 }
 
-/// Confirmed text of the running session, auto-scrolling while the user is at
-/// the bottom; "Na żywo" jumps back after scrolling up (FR-8).
+/// Confirmed text of the running session followed by the live grey draft,
+/// auto-scrolling while the user is at the bottom; "Na żywo" jumps back after
+/// scrolling up (FR-2, FR-8).
 private struct LiveTranscriptView: View {
     @Query private var segments: [SegmentRecord]
+    let draft: DraftSnapshot
     @State private var isAtBottom = true
 
-    init(sessionID: UUID) {
+    init(sessionID: UUID, draft: DraftSnapshot) {
+        self.draft = draft
         _segments = Query(
             filter: #Predicate<SegmentRecord> { $0.sessionID == sessionID },
             sort: \SegmentRecord.startSample
         )
     }
 
+    /// Changes whenever confirmed text or the draft grows, to drive auto-scroll.
+    private var contentVersion: Int {
+        var hasher = Hasher()
+        hasher.combine(segments.count)
+        for item in draft.items {
+            hasher.combine(item.startSample)
+            hasher.combine(item.text.count)
+        }
+        return hasher.finalize()
+    }
+
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
-                    if segments.isEmpty {
-                        Text("Tekst pojawi się po każdej przerwie w mówieniu.")
+                    if segments.isEmpty && draft.items.isEmpty {
+                        Text("Mów – tekst pojawi się tutaj.")
                             .foregroundStyle(.secondary)
                     }
                     ForEach(segments) { segment in
@@ -195,6 +224,9 @@ private struct LiveTranscriptView: View {
                             .font(.body)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .textSelection(.enabled)
+                    }
+                    ForEach(draft.items, id: \.startSample) { item in
+                        DraftItemView(item: item)
                     }
                     Color.clear
                         .frame(height: 1)
@@ -207,7 +239,7 @@ private struct LiveTranscriptView: View {
             } action: { _, atBottom in
                 isAtBottom = atBottom
             }
-            .onChange(of: segments.count) {
+            .onChange(of: contentVersion) {
                 guard isAtBottom else { return }
                 withAnimation { proxy.scrollTo(Self.bottomID, anchor: .bottom) }
             }
@@ -226,4 +258,29 @@ private struct LiveTranscriptView: View {
     }
 
     private static let bottomID = "bottom"
+}
+
+/// One stretch of live draft text: grey, may still change (FR-2). The stretch
+/// still being spoken gets a small pulsing marker.
+private struct DraftItemView: View {
+    let item: DraftSnapshot.Item
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(item.text.isEmpty ? "…" : item.text)
+                .font(.body)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if item.isOpen {
+                Image(systemName: "waveform")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+                    .symbolEffect(.pulse)
+                    .accessibilityHidden(true)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Wstępny tekst: \(item.text)")
+        .accessibilityHint("Może się jeszcze zmienić")
+    }
 }

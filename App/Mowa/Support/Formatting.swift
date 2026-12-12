@@ -4,6 +4,10 @@ enum SettingsKey {
     static let showTimestamps = "showTimestamps"
     static let keepScreenOn = "keepScreenOn"
     static let didCompleteOnboarding = "didCompleteOnboarding"
+    /// Live grey words while recording (FR-2). Default on.
+    static let liveText = "liveText"
+    static let batteryLog = "batteryLog"
+    static let lastMetrics = "lastSessionMetrics"
 }
 
 enum PolishFormat {
