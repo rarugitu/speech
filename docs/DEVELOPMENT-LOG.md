@@ -15,7 +15,7 @@ Last updated: 2026-12-12.
 | Repo | `github.com/rarugitu/speech` (public, Apache-2.0). `main` = everything (M1 squash-merged 2026-12-12); `prd` = working branch for the next changes. |
 | Core logic (`Packages/MowaCore`) | Done for M1. 24 tests pass (Linux, Swift 6.0.3). |
 | Engine (`Packages/MowaEngine`) | Written for M1. Compiles in Xcode. Not yet tested on the phone. |
-| iOS app (`App/`) | M1 screens plus the cheap parts of M3. **Builds in Xcode**. M2 (live words, option A) written on `prd`, not built yet. |
+| iOS app (`App/`) | M1 screens plus the cheap parts of M3. **Builds in Xcode**. M2 (live words, option A), icon and search **build OK in Xcode** (2026-12-12). M2 device measurements pending. |
 | Models | Downloaded into `Models/` (not in git), pinned and checksummed in `models.lock`. |
 | Signing | Free **Personal Team** (Xcode required a team). Installs expire after 7 days. |
 | First run on the iPhone | **Works end to end.** Models load (~11 s on first launch only, fast after that), and text appears after each pause. |
