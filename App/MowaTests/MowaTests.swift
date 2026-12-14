@@ -67,9 +67,13 @@ struct BatteryMeasurementTests {
     @Test func shortOrChargingSessionsHaveNoRate() {
         let short = BatteryMeasurement(startedAt: .now, durationSeconds: 120, startLevel: 0.8,
                                        endLevel: 0.79, liveTextUsed: true, wasCharging: false)
+        // 2026-12-13: 9 min 35 s at 65 % → 65 % showed "0,0%/h". Under 30 min there's no rate.
+        let underHalfHour = BatteryMeasurement(startedAt: .now, durationSeconds: 575, startLevel: 0.65,
+                                               endLevel: 0.65, liveTextUsed: true, wasCharging: false)
         let charging = BatteryMeasurement(startedAt: .now, durationSeconds: 3600, startLevel: 0.5,
                                           endLevel: 0.6, liveTextUsed: true, wasCharging: true)
         #expect(short.percentPerHour == nil)
+        #expect(underHalfHour.percentPerHour == nil)
         #expect(charging.percentPerHour == nil)
     }
 }

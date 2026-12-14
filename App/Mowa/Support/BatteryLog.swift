@@ -15,9 +15,14 @@ struct BatteryMeasurement: Codable, Identifiable, Equatable {
     var liveTextUsed: Bool
     var wasCharging: Bool
 
+    /// Sessions shorter than this show "za krótka" instead of a rate. iOS reports the
+    /// level in whole percent, so 10 minutes at ~7 %/h moves it by 0–2 points and could
+    /// read as "0,0%/h" (seen on 2026-12-13 for a 9-minute session).
+    static let minimumSecondsForRate: Double = 1800
+
     /// Battery percentage points used per hour; nil for sessions too short to say.
     var percentPerHour: Double? {
-        guard durationSeconds >= 300, !wasCharging else { return nil }
+        guard durationSeconds >= Self.minimumSecondsForRate, !wasCharging else { return nil }
         let used = Double(startLevel - endLevel) * 100
         return used / (durationSeconds / 3600)
     }
@@ -68,13 +73,11 @@ struct StoredMetrics: Codable, Equatable {
     var draftSkips: Int
     var finalRuns: Int
     var recordedAt: Date
-    /// App memory footprint in MB during the session (NFR-5). Optional so metrics
-    /// saved by older builds still decode.
-    var memoryStartMB: Double?
-    var memoryPeakMB: Double?
-    var memoryLatestMB: Double?
+    /// App memory footprint over the session (NFR-5). Optional so metrics saved by
+    /// older builds still decode (their start/peak/latest fields are ignored).
+    var memory: MemoryTimeline?
 
-    init(_ m: PipelineMetrics, memory: MemoryTracker.Snapshot? = nil, at date: Date = .now) {
+    init(_ m: PipelineMetrics, memory: MemoryTimeline? = nil, at date: Date = .now) {
         draftLatencyP50 = m.draftLatencyP50
         draftLatencyP90 = m.draftLatencyP90
         finalLatencyP50 = m.finalLatencyP50
@@ -84,9 +87,7 @@ struct StoredMetrics: Codable, Equatable {
         draftSkips = m.draftSkips
         finalRuns = m.finalRuns
         recordedAt = date
-        memoryStartMB = memory?.startMB
-        memoryPeakMB = memory?.peakMB
-        memoryLatestMB = memory?.latestMB
+        self.memory = memory
     }
 
     @MainActor static func load() -> StoredMetrics? {
@@ -101,24 +102,21 @@ struct StoredMetrics: Codable, Equatable {
     }
 }
 
-/// Memory over one session: at the start, the highest seen, and the latest sample.
+/// Samples the app's footprint into a `MemoryTimeline`, timed from the session start.
 struct MemoryTracker {
-    struct Snapshot: Equatable {
-        var startMB: Double
-        var peakMB: Double
-        var latestMB: Double
+    private let startedAt: Date
+    private(set) var timeline = MemoryTimeline()
+
+    init(startedAt: Date = .now) {
+        self.startedAt = startedAt
     }
 
-    private(set) var snapshot: Snapshot?
-
-    mutating func sample() {
-        guard let mb = MemoryUsage.footprintMB() else { return }
-        if var s = snapshot {
-            s.peakMB = max(s.peakMB, mb)
-            s.latestMB = mb
-            snapshot = s
-        } else {
-            snapshot = Snapshot(startMB: mb, peakMB: mb, latestMB: mb)
-        }
+    /// Returns true when the sample added a point to the timeline (about once a minute).
+    @discardableResult
+    mutating func sample(at date: Date = .now) -> Bool {
+        guard let mb = MemoryUsage.footprintMB() else { return false }
+        let before = timeline.points.count
+        timeline.record(megabytes: mb, atSeconds: date.timeIntervalSince(startedAt))
+        return timeline.points.count != before
     }
 }

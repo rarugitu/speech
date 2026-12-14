@@ -1,8 +1,10 @@
+import Charts
 import SwiftUI
+import MowaCore
 import MowaEngine
 
 /// Settings (FR-61): live text, timestamps, keep screen on, About, and
-/// diagnostics for the M0/M2 measurements (NFR-1, NFR-3).
+/// diagnostics for the M0/M2 measurements (NFR-1, NFR-3, NFR-5).
 struct SettingsView: View {
     @Environment(SessionController.self) private var controller
     @Environment(\.dismiss) private var dismiss
@@ -36,7 +38,7 @@ struct SettingsView: View {
                 Section {
                     LabeledContent("Modele", value: engineStateText)
                     ForEach(Self.timingOrder.filter { timings[$0] != nil }, id: \.self) { key in
-                        LabeledContent(Self.timingLabels[key] ?? key, value: PolishFormat.seconds(timings[key] ?? 0))
+                        LabeledContent(Self.timingLabels[key] ?? key, value: timingText(timings[key] ?? 0))
                     }
                 } header: {
                     Text("Diagnostyka")
@@ -69,14 +71,40 @@ struct SettingsView: View {
         "total": "Razem",
     ]
 
+    /// "< 0,01 s" instead of "0,00 s" for a step that was near-instant (the voice
+    /// detector on a warm launch).
+    private func timingText(_ seconds: TimeInterval) -> String {
+        seconds < 0.005 ? "< " + PolishFormat.seconds(0.01) : PolishFormat.seconds(seconds)
+    }
+
+    /// Memory (NFR-5). Growth counts from 5 minutes in: the footprint at the very start is
+    /// taken before the speech model has run, so "end − start" alone mixes a one-time jump
+    /// with real growth (2026-12-14: 52 → 664 MB with no way to tell which).
     @ViewBuilder
     private var memorySection: some View {
         Section {
-            if let m = controller.metrics, let start = m.memoryStartMB, let peak = m.memoryPeakMB, let latest = m.memoryLatestMB {
+            if let t = controller.metrics?.memory, let start = t.startMB, let peak = t.peakMB, let latest = t.latestMB {
                 LabeledContent("Na początku", value: megabytes(start))
+                LabeledContent("Po 5 minutach", value: t.warmMB.map(megabytes) ?? "–")
                 LabeledContent(controller.isSessionActive ? "Teraz" : "Na końcu", value: megabytes(latest))
                 LabeledContent("Najwięcej", value: megabytes(peak))
-                LabeledContent("Wzrost w sesji", value: (latest - start >= 0 ? "+" : "") + megabytes(latest - start))
+                LabeledContent("Wzrost od 5. minuty", value: t.growthSinceWarmMB.map(signedMegabytes) ?? "–")
+                LabeledContent("Tempo wzrostu") {
+                    if let rate = t.growthPerHourMB {
+                        let text = signedMegabytes(rate) + "/h"
+                        if rate > MemoryTimeline.growthRateWarningMBPerHour {
+                            Text(text).foregroundStyle(.orange)
+                        } else {
+                            Text(text)
+                        }
+                    } else {
+                        Text("–")
+                    }
+                }
+                if t.points.count >= 2 {
+                    MemoryChart(timeline: t)
+                        .padding(.vertical, 8)
+                }
             } else {
                 Text("Brak pomiarów. Nagraj sesję.")
                     .foregroundStyle(.secondary)
@@ -84,12 +112,16 @@ struct SettingsView: View {
         } header: {
             Text(controller.isSessionActive ? "Pamięć – bieżąca sesja" : "Pamięć – ostatnia sesja")
         } footer: {
-            Text("Cel (NFR-5): pamięć nie rośnie wraz z długością sesji. Po kilku minutach „Wzrost w sesji” powinien zostać mniej więcej stały, także po 3 godzinach.")
+            Text("Cel (NFR-5): pamięć nie rośnie wraz z długością sesji. Skok na początku, gdy model mowy zaczyna pracować, się nie liczy: wzrost jest liczony od 5. minuty. „Tempo wzrostu” (po ok. 20 minutach) powinno być bliskie zera, także po 3 godzinach; powyżej 25 MB/h jest na pomarańczowo (próg roboczy). Przesuń palcem po wykresie, aby odczytać wartości.")
         }
     }
 
     private func megabytes(_ value: Double) -> String {
         PolishFormat.number(value, fractionDigits: 0) + " MB"
+    }
+
+    private func signedMegabytes(_ value: Double) -> String {
+        (value.rounded() >= 0 ? "+" : "−") + megabytes(abs(value))
     }
 
     @ViewBuilder
@@ -152,7 +184,7 @@ struct SettingsView: View {
         } header: {
             Text("Bateria")
         } footer: {
-            Text("Cele (NFR-3): do 15% na godzinę przy zablokowanym ekranie, do 25% na godzinę z włączonym ekranem i tekstem na żywo. Wiarygodne od ok. 30 minut nagrania; sesje podczas ładowania są pomijane.")
+            Text("Cele (NFR-3): do 15% na godzinę przy zablokowanym ekranie, do 25% na godzinę z włączonym ekranem i tekstem na żywo. Wynik w %/h od 30 minut nagrania (krótsze: „za krótka”); sesje podczas ładowania są pomijane.")
         }
         .task(id: controller.isSessionActive) {
             battery = BatteryLog.load()
@@ -177,6 +209,73 @@ struct SettingsView: View {
         case .ready: "Gotowe"
         case .failed(let message): "Błąd: \(message)"
         }
+    }
+}
+
+/// The app's footprint per minute over a session (NFR-5). A jump in the first minutes,
+/// then a flat line, is the expected shape; a line that keeps climbing is a leak. The
+/// dashed rule marks the 5-minute baseline. Drag across the chart to read a value.
+private struct MemoryChart: View {
+    let timeline: MemoryTimeline
+    @State private var selectedMinute: Double?
+
+    private static let warmUpMinute = MemoryTimeline.warmUpSeconds / 60
+
+    private var selectedPoint: MemoryTimeline.Point? {
+        guard let selectedMinute else { return nil }
+        return timeline.points.min {
+            abs($0.seconds / 60 - selectedMinute) < abs($1.seconds / 60 - selectedMinute)
+        }
+    }
+
+    var body: some View {
+        Chart {
+            ForEach(timeline.points, id: \.seconds) { point in
+                LineMark(
+                    x: .value("Minuta", point.seconds / 60),
+                    y: .value("Pamięć (MB)", point.megabytes)
+                )
+                .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+            }
+            if timeline.latestSeconds >= MemoryTimeline.warmUpSeconds {
+                RuleMark(x: .value("Minuta", Self.warmUpMinute))
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                    .foregroundStyle(.secondary)
+                    .annotation(position: .top, alignment: .leading, spacing: 2) {
+                        if selectedPoint == nil {
+                            Text("5 min")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+            }
+            if let point = selectedPoint {
+                RuleMark(x: .value("Minuta", point.seconds / 60))
+                    .lineStyle(StrokeStyle(lineWidth: 1))
+                    .foregroundStyle(.secondary)
+                    .annotation(
+                        position: .top,
+                        spacing: 2,
+                        overflowResolution: .init(x: .fit(to: .chart), y: .disabled)
+                    ) {
+                        Text("\(Int((point.seconds / 60).rounded())) min · \(PolishFormat.number(point.megabytes, fractionDigits: 0)) MB")
+                            .font(.caption2.monospacedDigit())
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(.background.secondary, in: .rect(cornerRadius: 4))
+                    }
+                PointMark(
+                    x: .value("Minuta", point.seconds / 60),
+                    y: .value("Pamięć (MB)", point.megabytes)
+                )
+                .symbolSize(64)
+            }
+        }
+        .chartXSelection(value: $selectedMinute)
+        .chartXAxisLabel("min")
+        .chartYAxisLabel("MB")
+        .frame(height: 160)
+        .accessibilityLabel("Pamięć aplikacji w kolejnych minutach sesji")
     }
 }
 

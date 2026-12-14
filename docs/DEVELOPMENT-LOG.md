@@ -5,7 +5,7 @@ project up again. The requirements and decisions themselves live in
 [prd/PRD-hello.md](../prd/PRD-hello.md) (v0.4). This file explains how we got here and
 what you need to know to keep going.
 
-Last updated: 2026-12-12.
+Last updated: 2026-12-14.
 
 ## 1. Status at a glance
 
@@ -13,9 +13,9 @@ Last updated: 2026-12-12.
 |---|---|
 | PRD | v0.4. All open questions answered (Q1–Q9). |
 | Repo | `github.com/rarugitu/speech` (public, Apache-2.0). `main` = everything (M1 squash-merged 2026-12-12); `prd` = working branch for the next changes. |
-| Core logic (`Packages/MowaCore`) | Done for M1. 24 tests pass (Linux, Swift 6.0.3). |
+| Core logic (`Packages/MowaCore`) | Done for M1, plus M2 drafts, search and the memory timeline. 42 tests pass (Linux, Swift 6.0.3). |
 | Engine (`Packages/MowaEngine`) | Written for M1. Compiles in Xcode. Not yet tested on the phone. |
-| iOS app (`App/`) | M1 screens plus the cheap parts of M3. **Builds in Xcode**. M2 (live words, option A), icon and search **build OK in Xcode** (2026-12-12). M2 device measurements pending. |
+| iOS app (`App/`) | M1 screens plus the cheap parts of M3. **Builds in Xcode**. M2 (live words, option A), icon and search **build OK in Xcode** (2026-12-12). 81-minute session measured on the phone (2026-12-14, §7d): NFR-1 and screen-on NFR-3 met, NFR-5 not settled yet. |
 | Models | Downloaded into `Models/` (not in git), pinned and checksummed in `models.lock`. |
 | Signing | Free **Personal Team** (Xcode required a team). Installs expire after 7 days. |
 | First run on the iPhone | **Works end to end.** Models load (~11 s on first launch only, fast after that), and text appears after each pause. |
@@ -67,6 +67,7 @@ Points that were added during the review and need checking in M0:
 | ├ `AudioBufferStore.swift` | Rolling on-disk buffer: 16-bit PCM, 1 s files per session folder, a "confirmed through" marker, rebuilt from disk after a crash. |
 | ├ `DictationPipeline.swift` | Microphone → buffer → VAD → segmenter → queue → recognizer → sink → delete audio. Recording never waits for recognition (FR-9). `recover()` finishes an interrupted session. |
 | ├ `SearchNormalizer.swift` | Case- and accent-insensitive search, including `ł→l`. |
+| ├ `MemoryTimeline.swift` | Memory per minute over a session, a 5-minute baseline and the growth rate in MB/h (NFR-5). |
 | └ `TranscriptExport.swift` | Plain text / Markdown export, timestamps, word count, titles, Polish durations. |
 | `Packages/MowaEngine/` | Apple-only adapters. Wraps FluidAudio 0.17.7 with `traits: []`. |
 | ├ `EngineProvider.swift` | Turns on FluidAudio offline mode, loads Parakeet Ultra (CPU + Neural Engine) and Silero VAD from the app bundle, and records load times. |
@@ -237,6 +238,56 @@ Built per PRD §8.2's decision rule: try option A first (rerun Parakeet Ultra on
   - current match: light `#FF9500`, dark `#FF9F0A`.
 - **New files:** `SearchHighlight.swift` and `SearchHighlighter.swift`. Run `xcodegen generate`.
 
+## 7d. One-hour session on the phone (2026-12-14)
+
+The owner sent screenshots of Ustawienia → Diagnostyka after an 81-minute session (1 h 21 min) with live text on, the screen kept on, and the phone unplugged.
+
+| Metric | Result | Target | |
+|---|---|---|---|
+| Live text, median / p90 | 0.10 s / **0.14 s** | ≤ 1.0 s (NFR-1) | ✅ |
+| Final text, median / p90 | 0.91 s / **1.78 s** | ≤ 2.0 s after a pause (NFR-1) | ✅ less margin than the 20-min session (1.53 s) |
+| Recognizer speed | 74× real time | | |
+| Live refreshes | 6002 (54 skipped) | | |
+| Final stretches | 398 | | |
+| Model load (warm launch) | 0.45 s speech, < 0.01 s voice detector | NFR-9 | ✅ |
+| Battery | 80 % → 70 % in 1 h 21 min = **7.4 %/h**, screen on, live text | ≤ 25 %/h screen on (NFR-3) | ✅ |
+| Memory | 52 MB at the start → 664 MB at the end, peak 704 MB ("+612 MB") | flat (NFR-5) | ❓ see below |
+
+**Battery:** this is the first reading that can be trusted: unplugged, 81 minutes, 10 points. It's far under the 25 %/h placeholder. The screen-locked session (15 %/h) is still to do.
+
+**Memory: what the numbers say:**
+- The +612 MB is almost exactly the size of Parakeet Ultra on disk (613 MB), and R13 already expected 0.7–1.9 GB with the models loaded.
+- The models load when the app opens, but the start sample (52 MB) is taken when the session starts, before the speech model has run once. iOS counts most of a Core ML model's memory only once it is used.
+- The end (664 MB) is below the peak (704 MB), which a steady leak usually doesn't produce.
+- Nothing in Mowa's code grows with session length:
+  - confirmed audio is deleted from the buffer;
+  - latency samples are capped at 500;
+  - draft items are dropped once their text is saved;
+  - the live transcript uses a lazy stack.
+- FluidAudio 0.17.7 doesn't grow per call either. Its input buffers come from a bounded cache (`MLArrayCache`, at most 100 arrays, one 15 s shape), and its aligned arrays are freed.
+- **Most likely:** a one-time jump when the model first runs, then flat. **Not proven:** the screen showed only start, end and peak, so a one-time jump and a steady leak of ~450 MB/h looked the same.
+
+**Changes made:**
+- **`MemoryTimeline`** (MowaCore, 5 new tests, 42 in total):
+  - one point per minute, bounded: past 360 points every other point is dropped and the interval doubles;
+  - a baseline 5 minutes in;
+  - growth since that baseline;
+  - the growth rate in MB/h as a least-squares fit from 5 minutes on, given once 15 minutes past the baseline are covered.
+- **Diagnostyka → Pamięć** now shows:
+  - Na początku, Po 5 minutach, Teraz / Na końcu, Najwięcej;
+  - Wzrost od 5. minuty;
+  - Tempo wzrostu, in orange above **25 MB/h**. This threshold is provisional, because NFR-5 has no number;
+  - a chart (Swift Charts): memory per minute, a dashed line at 5 min, drag to read a value.
+- The timeline is **saved about once a minute** during a session, so a session iOS ends (R13) still leaves it behind.
+- **Battery:** %/h is shown only from **30 minutes** (it was 5), as the footer already said. Shorter sessions show "za krótka". The 9-minute session at 65 % → 65 % had shown "0,0%/h".
+- Model timings under 0.005 s show "< 0,01 s" instead of "0,00 s".
+- The saved metrics format changed, so the last session's memory rows show "Brak pomiarów" until the next session.
+- No new files in `App/`, so no `xcodegen generate` is needed. The new MowaCore file is picked up by Swift Package Manager.
+
+**Next measurement (decides NFR-5):** one session of at least 30 minutes; 60 or more is better. Then read "Tempo wzrostu" and the chart:
+- **a jump in the first minutes, then flat** (rate near 0): NFR-5 is met, and ~650–700 MB is the cost of the loaded model;
+- **a line that keeps climbing**: a leak. Profile it on the Mac with Instruments (Allocations + VM Tracker) during a live-text session, and compare a session with "Tekst na żywo" off, which cuts recognizer runs about 15-fold.
+
 ## 8. CI
 
 `.github/workflows/ci.yml`:
@@ -264,7 +315,7 @@ Built per PRD §8.2's decision rule: try option A first (rerun Parakeet Ultra on
    - VAD threshold tuning (0.5 vs FluidAudio's 0.85);
    - live-words options A and B (D8).
 3. Check CI and fix whatever its first run reports.
-4. M2 option A is written: build it and measure (§7a). Then the rest of M3 (export all, FR-47) and M4 (vocabulary, Live Activity).
+4. M2 option A is measured (§7a, §7d): NFR-1 met, screen-on battery 7.4 %/h. Still to do: a screen-locked battery session (≤ 15 %/h), and a ≥ 30-minute session to read the new memory timeline (NFR-5, §7d). Then the rest of M3 (export all, FR-47) and M4 (vocabulary, Live Activity).
 
 Known rough edges to watch for:
 - The `.record` audio category silences music from other apps while recording.

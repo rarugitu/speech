@@ -299,8 +299,12 @@ final class SessionController {
             while !Task.isCancelled {
                 let snapshot = await pipeline.metricsSnapshot()
                 guard let self, !Task.isCancelled else { return }
-                self.memory.sample()
-                self.metrics = StoredMetrics(snapshot, memory: self.memory.snapshot)
+                let addedPoint = self.memory.sample()
+                let stored = StoredMetrics(snapshot, memory: self.memory.timeline)
+                self.metrics = stored
+                // Saved about once a minute, so a session iOS ends (R13) still leaves
+                // its memory timeline for the diagnostics screen.
+                if addedPoint { stored.save() }
                 try? await Task.sleep(for: .seconds(2))
             }
         }
@@ -309,7 +313,7 @@ final class SessionController {
     private func captureFinalMetrics(from pipeline: DictationPipeline) async {
         let snapshot = await pipeline.metricsSnapshot()
         memory.sample()
-        let stored = StoredMetrics(snapshot, memory: memory.snapshot)
+        let stored = StoredMetrics(snapshot, memory: memory.timeline)
         metrics = stored
         stored.save()
     }
