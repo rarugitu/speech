@@ -65,6 +65,19 @@ final class MemoryTimelineTests: XCTestCase {
         XCTAssertGreaterThan(timeline.points.last?.seconds ?? 0, 590 * 60)
     }
 
+    /// 2026-12-17: ~700 MB for the whole hour, then 66 MB right after stopping. The
+    /// post-stop sample is kept apart and doesn't turn growth or the rate negative.
+    func testAfterSessionSampleDoesNotCountAsSessionMemory() {
+        var timeline = MemoryTimeline()
+        record(&timeline, minutes: 60) { t in t < 30 ? 39 : 694 }
+        timeline.recordAfterSession(megabytes: 66)
+        XCTAssertEqual(timeline.afterSessionMB, 66)
+        XCTAssertEqual(timeline.latestMB, 694)
+        XCTAssertEqual(timeline.peakMB, 694)
+        XCTAssertEqual(timeline.growthSinceWarmMB, 0)
+        XCTAssertEqual(timeline.growthPerHourMB ?? 99, 0, accuracy: 0.001)
+    }
+
     /// Stored with the last session's metrics in UserDefaults.
     func testCodableRoundTrip() throws {
         var timeline = MemoryTimeline()

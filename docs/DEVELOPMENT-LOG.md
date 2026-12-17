@@ -5,7 +5,7 @@ project up again. The requirements and decisions themselves live in
 [prd/PRD-hello.md](../prd/PRD-hello.md) (v0.4). This file explains how we got here and
 what you need to know to keep going.
 
-Last updated: 2026-12-14.
+Last updated: 2026-12-17.
 
 ## 1. Status at a glance
 
@@ -13,9 +13,9 @@ Last updated: 2026-12-14.
 |---|---|
 | PRD | v0.4. All open questions answered (Q1–Q9). |
 | Repo | `github.com/rarugitu/speech` (public, Apache-2.0). `main` = everything (M1 squash-merged 2026-12-12); `prd` = working branch for the next changes. |
-| Core logic (`Packages/MowaCore`) | Done for M1, plus M2 drafts, search and the memory timeline. 42 tests pass (Linux, Swift 6.0.3). |
+| Core logic (`Packages/MowaCore`) | Done for M1, plus M2 drafts, search and the memory timeline. 44 tests pass (Linux, Swift 6.0.3). |
 | Engine (`Packages/MowaEngine`) | Written for M1. Compiles in Xcode. Not yet tested on the phone. |
-| iOS app (`App/`) | M1 screens plus the cheap parts of M3. **Builds in Xcode**. M2 (live words, option A), icon and search **build OK in Xcode** (2026-12-12). 81-minute session measured on the phone (2026-12-14, §7d): NFR-1 and screen-on NFR-3 met, NFR-5 not settled yet. |
+| iOS app (`App/`) | M1 screens plus the cheap parts of M3. **Builds in Xcode**. M2 (live words, option A), icon and search **build OK in Xcode** (2026-12-12). One-hour sessions measured on the phone (§7d, §7e): NFR-1 and screen-on NFR-3 met; memory flat for an hour (NFR-5). |
 | Models | Downloaded into `Models/` (not in git), pinned and checksummed in `models.lock`. |
 | Signing | Free **Personal Team** (Xcode required a team). Installs expire after 7 days. |
 | First run on the iPhone | **Works end to end.** Models load (~11 s on first launch only, fast after that), and text appears after each pause. |
@@ -266,6 +266,7 @@ The owner sent screenshots of Ustawienia → Diagnostyka after an 81-minute sess
   - the live transcript uses a lazy stack.
 - FluidAudio 0.17.7 doesn't grow per call either. Its input buffers come from a bounded cache (`MLArrayCache`, at most 100 arrays, one 15 s shape), and its aligned arrays are freed.
 - **Most likely:** a one-time jump when the model first runs, then flat. **Not proven:** the screen showed only start, end and peak, so a one-time jump and a steady leak of ~450 MB/h looked the same.
+- **Confirmed on 2026-12-17 (§7e):** the chart shows the jump in the first minute, then a flat line for the whole hour.
 
 **Changes made:**
 - **`MemoryTimeline`** (MowaCore, 5 new tests, 42 in total):
@@ -287,6 +288,61 @@ The owner sent screenshots of Ustawienia → Diagnostyka after an 81-minute sess
 **Next measurement (decides NFR-5):** one session of at least 30 minutes; 60 or more is better. Then read "Tempo wzrostu" and the chart:
 - **a jump in the first minutes, then flat** (rate near 0): NFR-5 is met, and ~650–700 MB is the cost of the loaded model;
 - **a line that keeps climbing**: a leak. Profile it on the Mac with Instruments (Allocations + VM Tracker) during a live-text session, and compare a session with "Tekst na żywo" off, which cuts recognizer runs about 15-fold.
+
+## 7e. Second one-hour session: memory confirmed flat (2026-12-17)
+
+Screenshots of Diagnostyka after a 60-minute session with the build from §7d: live text on, screen kept on, unplugged, near-continuous speech.
+
+| Metric | Result | Target | |
+|---|---|---|---|
+| Live text, median / p90 | 0.13 s / **0.18 s** | ≤ 1.0 s (NFR-1) | ✅ |
+| Final text, median / p90 | 0.98 s / **1.95 s** | ≤ 2.0 s after a pause (NFR-1) | ⚠️ measured wrongly, see below |
+| Recognizer speed | 68× real time | | |
+| Live refreshes | 4393 (50 skipped) | | |
+| Final stretches | 288 | | |
+| Model load (warm launch) | 0.49 s speech, < 0.01 s voice detector | NFR-9 | ✅ |
+| Battery | 75 % → 65 % in 1 h 00 min = **10.0 %/h**, screen on, live text | ≤ 25 %/h (NFR-3) | ✅ |
+| Memory | 39 MB at the start, **694 MB after 5 min, flat to the end**, peak 703 MB | flat (NFR-5) | ✅ for 1 hour |
+
+**Memory (NFR-5): no leak.**
+- The chart jumps from 39 MB to ~690 MB in the first minute, when the speech model first runs, and stays at 690–700 MB for the rest of the hour.
+- This confirms §7d: the "+612 MB" was the model, once.
+- R13: a running session holds ~700 MB.
+
+**Bug in the new memory rows: the last sample was taken after the session stopped.**
+- The screen showed "Na końcu 66 MB", "Wzrost od 5. minuty −628 MB" and "Tempo wzrostu −67 MB/h", while the chart was flat at ~700 MB to the end.
+- The last sample was taken after `pipeline.stop()`. By then the app had already given the model's memory back (66 MB, close to the 39 MB at the start). That one sample also pulled the fitted rate down.
+- **Fix:**
+  - the session's last sample is now taken when "Zakończ" is tapped, before the pipeline stops;
+  - the 2-second sampling skips while stopping;
+  - the sample after stopping is kept apart (`MemoryTimeline.afterSessionMB`) and shown as "Po zakończeniu". It doesn't count toward growth or the rate.
+- The memory going back to ~66 MB after a session is useful in its own right: between sessions the app is small, so iOS has little reason to end it.
+
+**Final-text latency: the 14 s cuts were being timed.**
+- The final-text p90 rose across the three sessions: 1.53 s → 1.78 s → 1.95 s.
+- Stretches end in one of two ways:
+  - the speaker pauses for 0.75 s;
+  - in continuous speech, the stretch is cut at 14 s, at the quietest point of the last ~2 s.
+- For a cut, the "end" is already up to 2 s in the past when the cut is made. So its latency is up to ~2 s plus recognition, although the speaker never paused. NFR-1 measures from a pause.
+- These sessions were near-continuous speech:
+  - 55 of 60 minutes had a stretch open;
+  - stretches averaged 11.6 s (11.4 s on 12-14, but only 6.8 s in the 20-minute session, which had p90 1.53 s).
+  - So many stretches were cuts, and the more cuts, the higher the p90.
+- **Fix (`DictationPipeline`):**
+  - stretches cut at the length limit are **counted but not timed**;
+  - stretches that end at a pause, or that the user closes (pause, stop, interruption), are timed as before;
+  - Diagnostyka shows "Zakończone przerwą" and "Cięte po 14 s mowy" under "Fragmenty końcowe".
+  - New test: `testStretchesCutAtMaxLengthAreNotTimed`.
+- This changes only what is measured, not when text appears. Text for a 14 s cut still appears ~0.3 s after the cut, while the speaker goes on talking and the grey draft covers it.
+
+**Other checks:**
+- Battery 10.0 %/h is within the 25 %/h placeholder. With 1 % steps, ±1 point over an hour is ±1 %/h, so 7.4 and 10.0 %/h agree reasonably.
+- The "< 0,01 s" timing and the battery rule (rate only from 30 minutes) work as intended.
+
+**Next measurement:**
+1. One session with **natural pauses** (dictation, not a recording played back) to read the pause-only final-text p90. The prediction is well under 2.0 s, around the 20-minute session's 1.5 s or lower.
+2. A **screen-locked** session of an hour or more for the 15 %/h target (NFR-3).
+3. Optional: a 3-hour session to close NFR-5 against its own wording.
 
 ## 8. CI
 
@@ -315,7 +371,7 @@ The owner sent screenshots of Ustawienia → Diagnostyka after an 81-minute sess
    - VAD threshold tuning (0.5 vs FluidAudio's 0.85);
    - live-words options A and B (D8).
 3. Check CI and fix whatever its first run reports.
-4. M2 option A is measured (§7a, §7d): NFR-1 met, screen-on battery 7.4 %/h. Still to do: a screen-locked battery session (≤ 15 %/h), and a ≥ 30-minute session to read the new memory timeline (NFR-5, §7d). Then the rest of M3 (export all, FR-47) and M4 (vocabulary, Live Activity).
+4. M2 option A is measured (§7a, §7d): NFR-1 met, screen-on battery 7.4 %/h. Memory is flat over an hour (§7e). Still to do: a screen-locked battery session (≤ 15 %/h), a session with natural pauses for the corrected final-text latency, and optionally 3 hours for NFR-5. Then the rest of M3 (export all, FR-47) and M4 (vocabulary, Live Activity).
 
 Known rough edges to watch for:
 - The `.record` audio category silences music from other apps while recording.

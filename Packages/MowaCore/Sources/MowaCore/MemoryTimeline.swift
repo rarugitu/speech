@@ -45,6 +45,10 @@ public struct MemoryTimeline: Codable, Sendable, Equatable {
     public private(set) var warmMB: Double?
     /// Oldest first. The first point is the first sample.
     public private(set) var points: [Point] = []
+    /// The footprint once the session has stopped. Kept apart from the session's own
+    /// samples: on 2026-12-17 it fell from ~700 MB to 66 MB right after stopping, and
+    /// counting it as the session's last sample made growth read −628 MB and −67 MB/h.
+    public private(set) var afterSessionMB: Double?
     /// Seconds between points. Starts at 60 and doubles each time the cap is reached.
     public private(set) var pointInterval: Double
 
@@ -67,6 +71,12 @@ public struct MemoryTimeline: Codable, Sendable, Equatable {
             points = stride(from: 0, to: points.count, by: 2).map { points[$0] }
             pointInterval *= 2
         }
+    }
+
+    /// Records the footprint after the session stopped. It doesn't change the session's
+    /// latest value, peak, points or growth.
+    public mutating func recordAfterSession(megabytes: Double) {
+        afterSessionMB = megabytes
     }
 
     /// Latest minus the 5-minute baseline; nil before 5 minutes.

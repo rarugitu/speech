@@ -72,6 +72,9 @@ struct StoredMetrics: Codable, Equatable {
     var draftRuns: Int
     var draftSkips: Int
     var finalRuns: Int
+    /// How stretches ended (pause / cut at 14 s). Optional so older metrics still decode.
+    var stretchesEndedByPause: Int?
+    var stretchesCutAtMaxLength: Int?
     var recordedAt: Date
     /// App memory footprint over the session (NFR-5). Optional so metrics saved by
     /// older builds still decode (their start/peak/latest fields are ignored).
@@ -86,6 +89,8 @@ struct StoredMetrics: Codable, Equatable {
         draftRuns = m.draftRuns
         draftSkips = m.draftSkips
         finalRuns = m.finalRuns
+        stretchesEndedByPause = m.stretchesEndedByPause
+        stretchesCutAtMaxLength = m.stretchesCutAtMaxLength
         recordedAt = date
         self.memory = memory
     }
@@ -118,5 +123,11 @@ struct MemoryTracker {
         let before = timeline.points.count
         timeline.record(megabytes: mb, atSeconds: date.timeIntervalSince(startedAt))
         return timeline.points.count != before
+    }
+
+    /// The footprint once the session has stopped, kept apart from the session's samples.
+    mutating func sampleAfterSession() {
+        guard let mb = MemoryUsage.footprintMB() else { return }
+        timeline.recordAfterSession(megabytes: mb)
     }
 }

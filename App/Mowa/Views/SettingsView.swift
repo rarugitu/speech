@@ -88,6 +88,9 @@ struct SettingsView: View {
                 LabeledContent("Po 5 minutach", value: t.warmMB.map(megabytes) ?? "–")
                 LabeledContent(controller.isSessionActive ? "Teraz" : "Na końcu", value: megabytes(latest))
                 LabeledContent("Najwięcej", value: megabytes(peak))
+                if !controller.isSessionActive, let after = t.afterSessionMB {
+                    LabeledContent("Po zakończeniu", value: megabytes(after))
+                }
                 LabeledContent("Wzrost od 5. minuty", value: t.growthSinceWarmMB.map(signedMegabytes) ?? "–")
                 LabeledContent("Tempo wzrostu") {
                     if let rate = t.growthPerHourMB {
@@ -112,7 +115,7 @@ struct SettingsView: View {
         } header: {
             Text(controller.isSessionActive ? "Pamięć – bieżąca sesja" : "Pamięć – ostatnia sesja")
         } footer: {
-            Text("Cel (NFR-5): pamięć nie rośnie wraz z długością sesji. Skok na początku, gdy model mowy zaczyna pracować, się nie liczy: wzrost jest liczony od 5. minuty. „Tempo wzrostu” (po ok. 20 minutach) powinno być bliskie zera, także po 3 godzinach; powyżej 25 MB/h jest na pomarańczowo (próg roboczy). Przesuń palcem po wykresie, aby odczytać wartości.")
+            Text("Cel (NFR-5): pamięć nie rośnie wraz z długością sesji. Skok na początku, gdy model mowy zaczyna pracować, się nie liczy: wzrost jest liczony od 5. minuty. „Tempo wzrostu” (po ok. 20 minutach) powinno być bliskie zera, także po 3 godzinach; powyżej 25 MB/h jest na pomarańczowo (próg roboczy). „Po zakończeniu” nie wlicza się do wzrostu: po sesji aplikacja oddaje pamięć modelu. Przesuń palcem po wykresie, aby odczytać wartości.")
         }
     }
 
@@ -135,6 +138,10 @@ struct SettingsView: View {
                 LabeledContent("Szybkość rozpoznawania", value: m.realTimeFactor.map { PolishFormat.number($0, fractionDigits: 0) + "× czasu rzeczywistego" } ?? "–")
                 LabeledContent("Odświeżenia na żywo", value: "\(m.draftRuns) (pominięte: \(m.draftSkips))")
                 LabeledContent("Fragmenty końcowe", value: "\(m.finalRuns)")
+                if let paused = m.stretchesEndedByPause, let cut = m.stretchesCutAtMaxLength {
+                    LabeledContent("Zakończone przerwą", value: "\(paused)")
+                    LabeledContent("Cięte po 14 s mowy", value: "\(cut)")
+                }
             } else {
                 Text("Brak pomiarów. Nagraj sesję.")
                     .foregroundStyle(.secondary)
@@ -142,7 +149,7 @@ struct SettingsView: View {
         } header: {
             Text(controller.isSessionActive ? "Opóźnienia – bieżąca sesja" : "Opóźnienia – ostatnia sesja")
         } footer: {
-            Text("Cele (NFR-1): tekst na żywo do 1,0 s, tekst końcowy do 2,0 s po przerwie, dla 90% przypadków.")
+            Text("Cele (NFR-1): tekst na żywo do 1,0 s, tekst końcowy do 2,0 s po przerwie, dla 90% przypadków. Tekst końcowy jest mierzony od przerwy, więc fragmenty cięte po 14 s ciągłej mowy się do niego nie liczą.")
         }
     }
 

@@ -105,6 +105,34 @@ final class DraftTests: XCTestCase {
         XCTAssertEqual(drafts.latest, .empty)
     }
 
+    /// Continuous speech is cut at the length limit; those cuts are counted but not timed,
+    /// because NFR-1 measures from a pause (2026-12-17: p90 1.95 s in continuous speech).
+    func testStretchesCutAtMaxLengthAreNotTimed() async throws {
+        let source = LiveSource()
+        let store = AudioBufferStore(rootDirectory: makeTempDir())
+        let config = SegmenterConfig(maxStretch: 2, cutSearchWindow: 0.5)
+        let p = DictationPipeline(sessionID: UUID(), startedAt: Date(), source: source, vad: FakeVAD(),
+                                  recognizer: FakeRecognizer(), buffer: store, sink: MemorySink(),
+                                  config: config)
+        try await p.start()
+        await source.push(tone(5))
+        await source.push(silence(1.5))
+
+        let paused = await waitUntil { await p.metricsSnapshot().stretchesEndedByPause == 1 }
+        XCTAssertTrue(paused)
+        _ = await waitUntil { await p.currentStatus.backlogSeconds == 0 }
+        try await p.stop()
+
+        let m = await p.metricsSnapshot()
+        XCTAssertGreaterThanOrEqual(m.stretchesCutAtMaxLength, 2)
+        XCTAssertEqual(m.stretchesEndedByPause, 1)
+        XCTAssertEqual(m.finalRuns, m.stretchesCutAtMaxLength + 1)
+        // Only the stretch that ended at the pause is timed.
+        let timed = await p.finalLatencySampleCountForTests()
+        XCTAssertEqual(timed, 1)
+        XCTAssertNotNil(m.finalLatencyP90)
+    }
+
     func testNoDraftsWhenOff() async throws {
         let source = LiveSource()
         let recognizer = FakeRecognizer()

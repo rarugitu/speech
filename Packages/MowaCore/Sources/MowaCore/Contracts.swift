@@ -159,6 +159,8 @@ public struct PipelineMetrics: Sendable, Equatable {
     public var draftLatencyP90: Double?
     /// From the end of speech (end of the stretch's audio) to its confirmed text being saved.
     /// Includes the 0.75 s pause detection, so it is directly comparable with NFR-1's 2.0 s.
+    /// Only stretches that ended at a pause or were closed by the user count: one cut at the
+    /// length limit has no pause to measure from.
     public var finalLatencyP50: Double?
     public var finalLatencyP90: Double?
     /// Recognizer speed: seconds of audio per second of compute (higher is faster).
@@ -167,10 +169,15 @@ public struct PipelineMetrics: Sendable, Equatable {
     /// Draft refreshes skipped because the recognizer was busy or the final pass had a backlog.
     public var draftSkips: Int
     public var finalRuns: Int
+    /// Stretches that ended because the speaker paused.
+    public var stretchesEndedByPause: Int
+    /// Stretches cut at the length limit (14 s) during continuous speech.
+    public var stretchesCutAtMaxLength: Int
 
     public init(draftLatencyP50: Double? = nil, draftLatencyP90: Double? = nil,
                 finalLatencyP50: Double? = nil, finalLatencyP90: Double? = nil,
-                realTimeFactor: Double? = nil, draftRuns: Int = 0, draftSkips: Int = 0, finalRuns: Int = 0) {
+                realTimeFactor: Double? = nil, draftRuns: Int = 0, draftSkips: Int = 0, finalRuns: Int = 0,
+                stretchesEndedByPause: Int = 0, stretchesCutAtMaxLength: Int = 0) {
         self.draftLatencyP50 = draftLatencyP50
         self.draftLatencyP90 = draftLatencyP90
         self.finalLatencyP50 = finalLatencyP50
@@ -179,5 +186,7 @@ public struct PipelineMetrics: Sendable, Equatable {
         self.draftRuns = draftRuns
         self.draftSkips = draftSkips
         self.finalRuns = finalRuns
+        self.stretchesEndedByPause = stretchesEndedByPause
+        self.stretchesCutAtMaxLength = stretchesCutAtMaxLength
     }
 }

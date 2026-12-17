@@ -235,6 +235,10 @@ final class SessionController {
         guard let pipeline, let id = activeSessionID, !isStopping else { return }
         isStopping = true
         defer { isStopping = false }
+        // The session's last memory sample is taken while it still runs. Once the
+        // pipeline stops, the app gives the speech model's memory back (2026-12-17:
+        // ~700 → 66 MB), and that isn't the session's memory; see captureFinalMetrics.
+        memory.sample()
         do {
             try await pipeline.stop()
             await captureFinalMetrics(from: pipeline)
@@ -299,7 +303,8 @@ final class SessionController {
             while !Task.isCancelled {
                 let snapshot = await pipeline.metricsSnapshot()
                 guard let self, !Task.isCancelled else { return }
-                let addedPoint = self.memory.sample()
+                // While stopping, the memory is no longer the session's (see stop()).
+                let addedPoint = self.isStopping ? false : self.memory.sample()
                 let stored = StoredMetrics(snapshot, memory: self.memory.timeline)
                 self.metrics = stored
                 // Saved about once a minute, so a session iOS ends (R13) still leaves
@@ -312,7 +317,7 @@ final class SessionController {
 
     private func captureFinalMetrics(from pipeline: DictationPipeline) async {
         let snapshot = await pipeline.metricsSnapshot()
-        memory.sample()
+        memory.sampleAfterSession()
         let stored = StoredMetrics(snapshot, memory: memory.timeline)
         metrics = stored
         stored.save()
