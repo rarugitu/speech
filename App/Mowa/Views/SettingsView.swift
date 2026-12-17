@@ -79,7 +79,9 @@ struct SettingsView: View {
 
     /// Memory (NFR-5). Growth counts from 5 minutes in: the footprint at the very start is
     /// taken before the speech model has run, so "end − start" alone mixes a one-time jump
-    /// with real growth (2026-12-14: 52 → 664 MB with no way to tell which).
+    /// with real growth (2026-12-14: 52 → 664 MB with no way to tell which). With the
+    /// screen locked the footprint drops to ~60 MB and back (2026-12-17, about 20 times an
+    /// hour); growth and the rate use each minute's highest sample, so drops don't count.
     @ViewBuilder
     private var memorySection: some View {
         Section {
@@ -91,6 +93,7 @@ struct SettingsView: View {
                 if !controller.isSessionActive, let after = t.afterSessionMB {
                     LabeledContent("Po zakończeniu", value: megabytes(after))
                 }
+                LabeledContent("Spadki pamięci", value: "\(t.dropCount)")
                 LabeledContent("Wzrost od 5. minuty", value: t.growthSinceWarmMB.map(signedMegabytes) ?? "–")
                 LabeledContent("Tempo wzrostu") {
                     if let rate = t.growthPerHourMB {
@@ -115,7 +118,7 @@ struct SettingsView: View {
         } header: {
             Text(controller.isSessionActive ? "Pamięć – bieżąca sesja" : "Pamięć – ostatnia sesja")
         } footer: {
-            Text("Cel (NFR-5): pamięć nie rośnie wraz z długością sesji. Skok na początku, gdy model mowy zaczyna pracować, się nie liczy: wzrost jest liczony od 5. minuty. „Tempo wzrostu” (po ok. 20 minutach) powinno być bliskie zera, także po 3 godzinach; powyżej 25 MB/h jest na pomarańczowo (próg roboczy). „Po zakończeniu” nie wlicza się do wzrostu: po sesji aplikacja oddaje pamięć modelu. Przesuń palcem po wykresie, aby odczytać wartości.")
+            Text("Cel (NFR-5): pamięć nie rośnie wraz z długością sesji. Skok na początku, gdy model mowy zaczyna pracować, się nie liczy: wzrost jest liczony od 5. minuty, z najwyższej wartości w każdej minucie. „Tempo wzrostu” (po ok. 20 minutach) powinno być bliskie zera, także po 3 godzinach; powyżej 25 MB/h jest na pomarańczowo (próg roboczy). Przy zablokowanym ekranie pamięć modelu bywa na chwilę zwalniana poza aplikacją (spadek do ok. 60 MB); „Spadki pamięci” liczą takie chwile i nie są wyciekiem. Linia na wykresie to najwyższa wartość w minucie, jaśniejsze pole sięga do najniższej. „Po zakończeniu” nie wlicza się do wzrostu. Przesuń palcem po wykresie, aby odczytać wartości.")
         }
     }
 
@@ -219,9 +222,11 @@ struct SettingsView: View {
     }
 }
 
-/// The app's footprint per minute over a session (NFR-5). A jump in the first minutes,
-/// then a flat line, is the expected shape; a line that keeps climbing is a leak. The
-/// dashed rule marks the 5-minute baseline. Drag across the chart to read a value.
+/// The app's footprint per minute over a session (NFR-5). The line is each minute's
+/// highest sample: a jump in the first minutes, then flat, is the expected shape; a line
+/// that keeps climbing is a leak. The lighter band reaches down to each minute's lowest
+/// sample, which shows the drops with the screen locked. The dashed rule marks the
+/// 5-minute baseline. Drag across the chart to read a value.
 private struct MemoryChart: View {
     let timeline: MemoryTimeline
     @State private var selectedMinute: Double?
@@ -238,10 +243,17 @@ private struct MemoryChart: View {
     var body: some View {
         Chart {
             ForEach(timeline.points, id: \.seconds) { point in
+                AreaMark(
+                    x: .value("Minuta", point.seconds / 60),
+                    yStart: .value("Najmniej (MB)", point.lowestMB),
+                    yEnd: .value("Najwięcej (MB)", point.megabytes)
+                )
+                .foregroundStyle(.blue.opacity(0.25))
                 LineMark(
                     x: .value("Minuta", point.seconds / 60),
                     y: .value("Pamięć (MB)", point.megabytes)
                 )
+                .foregroundStyle(.blue)
                 .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
             }
             if timeline.latestSeconds >= MemoryTimeline.warmUpSeconds {
@@ -265,7 +277,7 @@ private struct MemoryChart: View {
                         spacing: 2,
                         overflowResolution: .init(x: .fit(to: .chart), y: .disabled)
                     ) {
-                        Text("\(Int((point.seconds / 60).rounded())) min · \(PolishFormat.number(point.megabytes, fractionDigits: 0)) MB")
+                        Text("\(Int((point.seconds / 60).rounded())) min · \(rangeText(point))")
                             .font(.caption2.monospacedDigit())
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
@@ -275,6 +287,7 @@ private struct MemoryChart: View {
                     x: .value("Minuta", point.seconds / 60),
                     y: .value("Pamięć (MB)", point.megabytes)
                 )
+                .foregroundStyle(.blue)
                 .symbolSize(64)
             }
         }
@@ -282,7 +295,14 @@ private struct MemoryChart: View {
         .chartXAxisLabel("min")
         .chartYAxisLabel("MB")
         .frame(height: 160)
-        .accessibilityLabel("Pamięć aplikacji w kolejnych minutach sesji")
+        .accessibilityLabel("Pamięć aplikacji w kolejnych minutach sesji: najwięcej i najmniej w każdej minucie")
+    }
+
+    /// "668 MB", or "60–668 MB" for a minute with a drop.
+    private func rangeText(_ point: MemoryTimeline.Point) -> String {
+        let high = PolishFormat.number(point.megabytes, fractionDigits: 0)
+        guard point.megabytes - point.lowestMB >= 1 else { return high + " MB" }
+        return PolishFormat.number(point.lowestMB, fractionDigits: 0) + "–" + high + " MB"
     }
 }
 

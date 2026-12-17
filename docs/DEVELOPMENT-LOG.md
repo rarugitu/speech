@@ -13,9 +13,9 @@ Last updated: 2026-12-17.
 |---|---|
 | PRD | v0.4. All open questions answered (Q1–Q9). |
 | Repo | `github.com/rarugitu/speech` (public, Apache-2.0). `main` = everything (M1 squash-merged 2026-12-12); `prd` = working branch for the next changes. |
-| Core logic (`Packages/MowaCore`) | Done for M1, plus M2 drafts, search and the memory timeline. 44 tests pass (Linux, Swift 6.0.3). |
+| Core logic (`Packages/MowaCore`) | Done for M1, plus M2 drafts, search and the memory timeline. 48 tests pass (Linux, Swift 6.0.3). |
 | Engine (`Packages/MowaEngine`) | Written for M1. Compiles in Xcode. Not yet tested on the phone. |
-| iOS app (`App/`) | M1 screens plus the cheap parts of M3. **Builds in Xcode**. M2 (live words, option A), icon and search **build OK in Xcode** (2026-12-12). One-hour sessions measured on the phone (§7d, §7e): NFR-1 and screen-on NFR-3 met; memory flat for an hour (NFR-5). |
+| iOS app (`App/`) | M1 screens plus the cheap parts of M3. **Builds in Xcode**. M2 (live words, option A), icon and search **build OK in Xcode** (2026-12-12). One-hour sessions measured on the phone (§7d–§7f): NFR-1 and NFR-3 (screen on and locked) met; memory flat for an hour (NFR-5); a locked hour ran without iOS ending the app (R2, R13). |
 | Models | Downloaded into `Models/` (not in git), pinned and checksummed in `models.lock`. |
 | Signing | Free **Personal Team** (Xcode required a team). Installs expire after 7 days. |
 | First run on the iPhone | **Works end to end.** Models load (~11 s on first launch only, fast after that), and text appears after each pause. |
@@ -67,7 +67,7 @@ Points that were added during the review and need checking in M0:
 | ├ `AudioBufferStore.swift` | Rolling on-disk buffer: 16-bit PCM, 1 s files per session folder, a "confirmed through" marker, rebuilt from disk after a crash. |
 | ├ `DictationPipeline.swift` | Microphone → buffer → VAD → segmenter → queue → recognizer → sink → delete audio. Recording never waits for recognition (FR-9). `recover()` finishes an interrupted session. |
 | ├ `SearchNormalizer.swift` | Case- and accent-insensitive search, including `ł→l`. |
-| ├ `MemoryTimeline.swift` | Memory per minute over a session, a 5-minute baseline and the growth rate in MB/h (NFR-5). |
+| ├ `MemoryTimeline.swift` | Memory per minute over a session (each minute's highest and lowest sample), a 5-minute baseline, drops, and a robust growth rate in MB/h (NFR-5). |
 | └ `TranscriptExport.swift` | Plain text / Markdown export, timestamps, word count, titles, Polish durations. |
 | `Packages/MowaEngine/` | Apple-only adapters. Wraps FluidAudio 0.17.7 with `traits: []`. |
 | ├ `EngineProvider.swift` | Turns on FluidAudio offline mode, loads Parakeet Ultra (CPU + Neural Engine) and Silero VAD from the app bundle, and records load times. |
@@ -317,6 +317,7 @@ Screenshots of Diagnostyka after a 60-minute session with the build from §7d: l
   - the 2-second sampling skips while stopping;
   - the sample after stopping is kept apart (`MemoryTimeline.afterSessionMB`) and shown as "Po zakończeniu". It doesn't count toward growth or the rate.
 - The memory going back to ~66 MB after a session is useful in its own right: between sessions the app is small, so iOS has little reason to end it.
+- **Corrected in §7f:** the app doesn't give the model's memory back at stop. After the locked hour the value after stopping was 669 MB. The 66 MB was one of the drops described there.
 
 **Final-text latency: the 14 s cuts were being timed.**
 - The final-text p90 rose across the three sessions: 1.53 s → 1.78 s → 1.95 s.
@@ -341,8 +342,65 @@ Screenshots of Diagnostyka after a 60-minute session with the build from §7d: l
 
 **Next measurement:**
 1. One session with **natural pauses** (dictation, not a recording played back) to read the pause-only final-text p90. The prediction is well under 2.0 s, around the 20-minute session's 1.5 s or lower.
-2. A **screen-locked** session of an hour or more for the 15 %/h target (NFR-3).
+2. A **screen-locked** session of an hour or more for the 15 %/h target (NFR-3). Done, §7f.
 3. Optional: a 3-hour session to close NFR-5 against its own wording.
+
+## 7f. Screen-locked hour: battery met, memory drops (2026-12-17)
+
+Screenshots of Diagnostyka after a 67-minute session on a fresh install of `e3233eb`:
+- "Tekst na żywo" off and "Nie wygaszaj ekranu" off;
+- screen locked for the whole session, unplugged;
+- speech near-continuous again: 259 of 322 stretches were cut at 14 s.
+
+| Metric | Result | Target | |
+|---|---|---|---|
+| Battery | 55 % → 50 % in 1 h 07 min = **4.4 %/h**, locked, "bez tekstu na żywo" | ≤ 15 %/h (NFR-3) | ✅ |
+| Final text, median / p90 | 0.71 s / **0.80 s**, from the 62 stretches that ended at a pause | ≤ 2.0 s after a pause (NFR-1) | ✅ |
+| Final stretches | 322: 62 ended by a pause, 259 cut at 14 s (counted, not timed), 1 closed at stop | | |
+| Live text | off: no refreshes, no live latency | | |
+| Recognizer speed | 85× real time (68–74× with live text on) | | |
+| Model load | 11.93 s speech, 0.07 s voice detector: the first launch after installing a new build (Neural Engine compile, as on 2026-12-12) | NFR-9 counts after the first launch | – |
+| Memory | 51 MB at the start, 668 MB at 5 minutes and at the end, peak 671 MB, **~20 drops to ~60 MB**, 669 MB after stopping | flat (NFR-5) | ✅, see below |
+
+**Battery and running locked:**
+- 4.4 %/h is well inside 15 %/h. With 1 % steps, ±1 point over 67 minutes is ±0.9 %/h, so the true rate is between about 3.5 and 5.3 %/h.
+- R2 and R13: the session ran locked for the whole 67 minutes, and iOS didn't end the app while it held ~670 MB. Nothing was recovered on unlock, and 322 stretches of ~12.5 s cover the hour.
+
+**Final text:**
+- p90 0.80 s from pause-ended stretches only (the `e3233eb` fix).
+- Nothing competed with the final passes here (no live text), and only 62 stretches were timed. The worst case, screen on with live text and natural pauses, is still to be measured.
+
+**Memory drops with the screen locked:**
+- Screen-on sessions were flat at 690–700 MB (§7d, §7e). Locked, the once-a-minute chart swung between ~670 MB and ~60 MB about 20 times: mostly for a single sample, once for ~5 minutes (minutes 60–65).
+- Recognition didn't stop during the drops: stretches kept coming, at 85× real time and 0.80 s p90.
+- Mowa never releases the model. `EngineProvider` holds it for the app's lifetime, and nothing unloads it at stop or in the background. So the drops come from outside our code.
+- Parakeet runs on CPU and Neural Engine (`.cpuAndNeuralEngine`, FluidAudio's default). The likely explanation is that the system takes the model's Neural Engine/Core ML memory back while the app is in the background, and maps it again on the next use. **Not confirmed.**
+- For R13 this is good news: under memory pressure the system takes memory back instead of ending the app.
+- It also explains §7e's 66 MB after stopping (see the correction there).
+
+**Diagnostics fixed for the drops.** "Tempo wzrostu" read **−87 MB/h** for a flat hour:
+- the rate was a least-squares fit through one instantaneous sample per minute;
+- about a third of those samples fell into a drop, and the 5-minute drop near the end pulled the line down.
+
+`MemoryTimeline` now:
+- keeps each window's (a minute's) **highest and lowest sample**, instead of one sample per minute. Past 360 points, windows merge in pairs and keep both;
+- uses the highest sample for the baseline ("Po 5 minutach" = highest in minute 5–6), for growth (highest in the last 5 minutes minus the baseline) and for the rate. The highest is what counts against iOS's memory limit, and what a leak would raise;
+- computes the rate as a **Theil–Sen** slope (the median of the slopes between all pairs of points), which a few low points don't move;
+- counts **drops**, falls below half of the session's peak: the new "Spadki pamięci" row;
+- still decodes timelines saved by the previous build.
+
+The rest of the change:
+- Chart: the line is each minute's highest value, and a light band reaches down to its lowest. Dragging shows "37 min · 60–668 MB" for a minute with a drop.
+- The footer no longer says the app gives the model's memory back after a session.
+- 4 new tests (48 in total):
+  - this session's shape: rate 0, growth 0, 20 drops;
+  - a 100 MB/h leak under the same kind of drops, still read as ~100 MB/h;
+  - merging keeps the range;
+  - an old timeline decodes.
+
+**Next measurement:**
+1. **30 minutes with the screen on, live text on, natural pauses** (dictation). This is the worst case for final text, because the live drafts share the speech model with the final passes.
+2. Optional: a 3-hour session for NFR-5, and the remaining M0 checks (camera and a phone call during a locked session, R13/R14).
 
 ## 8. CI
 
@@ -371,7 +429,7 @@ Screenshots of Diagnostyka after a 60-minute session with the build from §7d: l
    - VAD threshold tuning (0.5 vs FluidAudio's 0.85);
    - live-words options A and B (D8).
 3. Check CI and fix whatever its first run reports.
-4. M2 option A is measured (§7a, §7d): NFR-1 met, screen-on battery 7.4 %/h. Memory is flat over an hour (§7e). Still to do: a screen-locked battery session (≤ 15 %/h), a session with natural pauses for the corrected final-text latency, and optionally 3 hours for NFR-5. Then the rest of M3 (export all, FR-47) and M4 (vocabulary, Live Activity).
+4. M2 option A is measured (§7a, §7d): NFR-1 met, screen-on battery 7.4 %/h. Memory is flat over an hour (§7e). A locked hour used 4.4 %/h (§7f). Still to do: a screen-on session with natural pauses for the corrected final-text latency, and optionally 3 hours for NFR-5. Then the rest of M3 (export all, FR-47) and M4 (vocabulary, Live Activity).
 
 Known rough edges to watch for:
 - The `.record` audio category silences music from other apps while recording.
