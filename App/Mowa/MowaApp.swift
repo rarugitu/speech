@@ -9,7 +9,6 @@ struct MowaApp: App {
     init() {
         // Nothing is being shared yet, so every copy is a leftover (NFR-7).
         TranscriptFile.removeCopies()
-        try? BackupFolder.create()
         let container = PersistenceStack.makeContainer()
         self.container = container
         _controller = State(initialValue: SessionController(container: container))

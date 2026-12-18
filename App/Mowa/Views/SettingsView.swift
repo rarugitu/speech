@@ -6,7 +6,7 @@ import MowaCore
 import MowaEngine
 
 private enum BackupResult {
-    case exported(Int, inAppFolder: Bool)
+    case exported(Int)
     case failed(String)
 }
 
@@ -93,7 +93,7 @@ struct SettingsView: View {
     private var backupSection: some View {
         Section {
             Button {
-                Task { await exportAll(toAppFolder: true) }
+                Task { await prepareBackup() }
             } label: {
                 HStack {
                     Text("Eksportuj wszystkie sesje")
@@ -105,14 +105,9 @@ struct SettingsView: View {
                 }
             }
             .disabled(sessions.isEmpty || isPreparingBackup)
-            Button("Eksportuj w inne miejsce…") {
-                Task { await exportAll(toAppFolder: false) }
-            }
-            .disabled(sessions.isEmpty || isPreparingBackup)
             switch backupResult {
-            case .exported(let count, let inAppFolder):
-                Text("Wyeksportowano \(count) \(PolishFormat.plural(count, one: "sesję", few: "sesje", many: "sesji"))"
-                    + (inAppFolder ? ". Pliki → Na moim iPhonie → Mowa → Kopie zapasowe." : ""))
+            case .exported(let count):
+                Text("Wyeksportowano \(count) \(PolishFormat.plural(count, one: "sesję", few: "sesje", many: "sesji"))")
                     .foregroundStyle(.secondary)
             case .failed(let message):
                 Text(message)
@@ -123,11 +118,11 @@ struct SettingsView: View {
         } header: {
             Text("Kopia zapasowa")
         } footer: {
-            Text("Zapisuje folder z plikiem Markdown dla każdej sesji, która ma tekst: w aplikacji Pliki, w folderze Mowa na tym iPhonie. Usunięcie aplikacji usuwa transkrypcje razem z tym folderem, więc najpierw wyeksportuj je w inne miejsce, np. na iCloud Drive.")
+            Text("Zapisuje folder z plikiem Markdown dla każdej sesji, która ma tekst. Usunięcie aplikacji usuwa transkrypcje, więc najpierw zrób kopię.")
         }
     }
 
-    private func exportAll(toAppFolder: Bool) async {
+    private func prepareBackup() async {
         isPreparingBackup = true
         backupResult = nil
         defer { isPreparingBackup = false }
@@ -137,15 +132,10 @@ struct SettingsView: View {
                 backupResult = .failed("Żadna sesja nie ma jeszcze tekstu do wyeksportowania.")
                 return
             }
-            if toAppFolder {
-                _ = try await BackupFolder.save(export)
-                backupResult = .exported(export.files.count, inAppFolder: true)
-                return
-            }
             backupFolder = ExportFolderDocument(export: export)
             isSavingBackup = true
         } catch {
-            backupResult = .failed("Nie udało się zrobić kopii: \(error.localizedDescription)")
+            backupResult = .failed("Nie udało się przygotować kopii: \(error.localizedDescription)")
         }
     }
 
@@ -154,7 +144,7 @@ struct SettingsView: View {
         backupFolder = nil
         switch result {
         case .success:
-            backupResult = .exported(count, inAppFolder: false)
+            backupResult = .exported(count)
         case .failure(let error):
             if (error as? CocoaError)?.code == .userCancelled { return }
             backupResult = .failed("Nie udało się zapisać kopii: \(error.localizedDescription)")

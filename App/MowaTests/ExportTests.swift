@@ -84,21 +84,6 @@ struct ExportTests {
         #expect(files["a.md"]?.regularFileContents == Data("Żółw".utf8))
     }
 
-    @Test func appFolderKeepsEveryExport() async throws {
-        let directory = FileManager.default.temporaryDirectory.appending(path: "BackupTests-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let export = LibraryExport(folderName: "Mowa 2026-12-18 14.03", files: ["a.md": "Żółw", "b.md": "Łódź"])
-
-        let first = try await BackupFolder.save(export, in: directory)
-        let second = try await BackupFolder.save(export, in: directory)
-        #expect(first.lastPathComponent == "Mowa 2026-12-18 14.03")
-        #expect(second.lastPathComponent == "Mowa 2026-12-18 14.03 (2)")
-        for folder in [first, second] {
-            #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted() == ["a.md", "b.md"])
-            #expect(try String(contentsOf: folder.appending(path: "a.md"), encoding: .utf8) == "Żółw")
-        }
-    }
-
     @Test func sharedFileHasTheChosenFormatAndOldCopiesAreRemoved() async throws {
         let session = try addSession("Spotkanie", texts: ["Żółw idzie."])
         TranscriptFile.removeCopies()

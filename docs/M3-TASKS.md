@@ -177,8 +177,7 @@ This is the matching alone, without loading from the database. The list also run
 
 ### T7. Device check and closing M3
 
-- [ ] Files → Na moim iPhonie shows a Mowa folder after the first launch.
-- [ ] Export all → the copy is in Mowa → Kopie zapasowe. Export to another place, e.g. iCloud Drive, works too. Open one `.md` in Files and one in Notes.
+- [ ] Export all → Files → a folder on the iPhone. Open one `.md` in Files and one in Notes.
 - [ ] Share one session as `.md` and one as `.txt`, to Files and to Notes.
 - [ ] Check Polish letters, the timestamps and a title with `/` or `:`.
 - [ ] Search in the real library: "zolw", "Lodz", two words from one sentence.
