@@ -43,6 +43,7 @@ final class SessionController {
     @ObservationIgnored private var draftModeTask: Task<Void, Never>?
     @ObservationIgnored private var metricsTask: Task<Void, Never>?
     @ObservationIgnored private var batteryStart: (date: Date, level: Float, charging: Bool)?
+    @ObservationIgnored private var memory = MemoryTracker()
 
     /// True when live text would be on but heat makes it slower or stops it.
     var isDraftSlowedByHeat: Bool {
@@ -202,6 +203,8 @@ final class SessionController {
             draftMode = .off
             liveTextUsedThisSession = false
             metrics = nil
+            memory = MemoryTracker()
+            memory.sample()
             startBatteryMeasurement()
             observe(pipeline)
             try await pipeline.start()
@@ -232,6 +235,10 @@ final class SessionController {
         guard let pipeline, let id = activeSessionID, !isStopping else { return }
         isStopping = true
         defer { isStopping = false }
+        // The session's last memory sample is taken while it still runs. Once the
+        // pipeline stops, the app gives the speech model's memory back (2026-12-17:
+        // ~700 → 66 MB), and that isn't the session's memory; see captureFinalMetrics.
+        memory.sample()
         do {
             try await pipeline.stop()
             await captureFinalMetrics(from: pipeline)
@@ -296,14 +303,22 @@ final class SessionController {
             while !Task.isCancelled {
                 let snapshot = await pipeline.metricsSnapshot()
                 guard let self, !Task.isCancelled else { return }
-                self.metrics = StoredMetrics(snapshot)
+                // While stopping, the memory is no longer the session's (see stop()).
+                let addedPoint = self.isStopping ? false : self.memory.sample()
+                let stored = StoredMetrics(snapshot, memory: self.memory.timeline)
+                self.metrics = stored
+                // Saved about once a minute, so a session iOS ends (R13) still leaves
+                // its memory timeline for the diagnostics screen.
+                if addedPoint { stored.save() }
                 try? await Task.sleep(for: .seconds(2))
             }
         }
     }
 
     private func captureFinalMetrics(from pipeline: DictationPipeline) async {
-        let stored = StoredMetrics(await pipeline.metricsSnapshot())
+        let snapshot = await pipeline.metricsSnapshot()
+        memory.sampleAfterSession()
+        let stored = StoredMetrics(snapshot, memory: memory.timeline)
         metrics = stored
         stored.save()
     }
@@ -393,7 +408,7 @@ final class SessionController {
         // Sessions killed with no audio left (everything was already confirmed).
         let pendingSet = Set(pending)
         for session in incompleteSessions() where session.id != activeSessionID && !pendingSet.contains(session.id) {
-            try? await sink.finishSession(session.id, recordedSeconds: nil)
+            _ = try? await sink.finishSession(session.id, recordedSeconds: nil)
         }
     }
 

@@ -13,6 +13,16 @@ enum SettingsKey {
 enum PolishFormat {
     static let locale = Locale(identifier: "pl_PL")
 
+    /// A number with a Polish decimal comma: 0,15 / 12,3 / 61.
+    static func number(_ value: Double, fractionDigits: Int) -> String {
+        value.formatted(.number.precision(.fractionLength(fractionDigits)).locale(locale))
+    }
+
+    /// Seconds with two decimals: "0,15 s".
+    static func seconds(_ value: Double) -> String {
+        number(value, fractionDigits: 2) + " s"
+    }
+
     /// "1 słowo", "3 słowa", "5 słów", "22 słowa", "12 słów".
     static func words(_ count: Int) -> String {
         "\(count) \(plural(count, one: "słowo", few: "słowa", many: "słów"))"

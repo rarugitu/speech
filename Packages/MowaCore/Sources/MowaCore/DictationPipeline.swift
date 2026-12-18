@@ -44,6 +44,9 @@ public actor DictationPipeline {
         var spokenAt: Date
         /// Wall-clock time of the stretch's last sample (for final-latency metrics).
         var endedAt: Date
+        /// Why the stretch closed. Stretches cut at the length limit aren't timed (see
+        /// `runFinalPass`).
+        var reason: StretchEndReason
     }
 
     private var jobs: AsyncStream<Job>.Continuation?
@@ -72,6 +75,7 @@ public actor DictationPipeline {
     private var draftIntervalScale: Double = 1
 
     func setDraftIntervalScaleForTests(_ scale: Double) { draftIntervalScale = scale }
+    func finalLatencySampleCountForTests() -> Int { finalLatencies.count }
 
     // Metrics (NFR-1).
     private var metrics = PipelineMetrics()
@@ -321,10 +325,15 @@ public actor DictationPipeline {
 
     private func handle(_ events: [SegmenterEvent]) {
         for event in events {
-            guard case .stretchEnded(let start, let end, _) = event, end > start else { continue }
+            guard case .stretchEnded(let start, let end, let reason) = event, end > start else { continue }
+            switch reason {
+            case .pause: metrics.stretchesEndedByPause += 1
+            case .maxLength: metrics.stretchesCutAtMaxLength += 1
+            case .flush: break
+            }
             pendingJobs += 1
             pendingJobSamples += end - start
-            jobs?.yield(Job(start: start, end: end, spokenAt: wallClock(at: start), endedAt: wallClock(at: end)))
+            jobs?.yield(Job(start: start, end: end, spokenAt: wallClock(at: start), endedAt: wallClock(at: end), reason: reason))
             if let draft = openDraft, draft.start == start {
                 closedDrafts.append(DraftSnapshot.Item(startSample: start, endSample: end, text: draft.text, isOpen: false))
                 openDraft = nil
@@ -378,7 +387,15 @@ public actor DictationPipeline {
                     try await sink.append(ConfirmedSegment(
                         sessionID: sessionID, startSample: job.start, endSample: job.end,
                         text: text, spokenAt: job.spokenAt))
-                    Self.appendCapped(&finalLatencies, Date().timeIntervalSince(job.endedAt))
+                    // NFR-1 times confirmed text from the speaker's pause. A stretch cut at
+                    // the length limit has no pause, and its end (the quietest point of the
+                    // last ~2 s) is already up to 2 s old when the cut is made, so timing it
+                    // inflates the figure in continuous speech (2026-12-17: p90 1.95 s).
+                    // Those stretches are counted instead. Stretches closed by the user
+                    // (pause, stop, interruption) are timed like a pause.
+                    if job.reason != .maxLength {
+                        Self.appendCapped(&finalLatencies, Date().timeIntervalSince(job.endedAt))
+                    }
                 }
                 advanceConfirmed(to: job.end)
                 removeClosedDraft(start: job.start)
