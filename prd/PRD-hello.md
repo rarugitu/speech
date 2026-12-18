@@ -100,7 +100,7 @@ Priorities: **P0** must be in the first usable version, **P1** should follow soo
 - **FR-44 (P0)** A session can be copied or shared as plain text or Markdown, with or without timestamps.
 - **FR-45 (P1)** The user can correct the text of any stretch, and corrections are kept. A session that is recording or being recovered can be read but not changed (owner, 2026-12-18).
 - **FR-46 (P0)** A session can be deleted, with a confirmation step.
-- **FR-47 (P1)** All sessions can be exported at once as Markdown files to the Files app, as a backup. With no sync, this is how a copy gets off the phone. The export is a folder with one file per session; timestamps follow the setting in FR-61 (owner, 2026-12-18).
+- **FR-47 (P1)** All sessions can be exported at once as Markdown files to the Files app, as a backup. With no sync, this is how a copy gets off the phone. The export is a folder with one file per session, saved by default in the app's own folder in Files (On My iPhone → Mowa). iOS deletes that folder with the app, so a second button saves to any other place. Timestamps follow the setting in FR-61 (owner, 2026-12-18).
 - **FR-48 (P2)** Tags or folders, and favourites.
 
 ### 6.5 Setup and settings

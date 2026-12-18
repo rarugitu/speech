@@ -51,6 +51,9 @@ targets:
         LSRequiresIPhoneOS: true
         NSMicrophoneUsageDescription: "Mowa zamienia Twoją mowę na tekst na tym iPhonie, bez internetu. Dźwięk jest usuwany zaraz po zamianie na tekst."
         UIBackgroundModes: [audio]
+        # Shows the Documents folder in Files as "Mowa" (BackupFolder.swift).
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
         # Sharing a session as .md (TranscriptFile.swift).
         UTImportedTypeDeclarations:
           - UTTypeIdentifier: net.daringfireball.markdown

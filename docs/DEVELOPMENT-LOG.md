@@ -136,7 +136,7 @@ Running on the phone:
 **Personal Team limits:**
 - The app stops opening **7 days** after installing. Run it from Xcode again at least weekly.
 - Reinstalling over the app keeps the transcripts.
-- **Don't delete the app from the phone**: that deletes all transcripts. Export them first: **Ustawienia → Kopia zapasowa → Eksportuj wszystkie sesje** (FR-47).
+- **Don't delete the app from the phone**: that deletes all transcripts. Export them first: **Ustawienia → Kopia zapasowa → Eksportuj w inne miejsce…** (FR-47). The app's own folder in Files is deleted with the app.
 
 **Build log:** Report navigator (**⌘9**) → the top **Build** entry. Filter with *All Issues*, or export it with **Editor → Export…**.
 
@@ -441,7 +441,7 @@ A session of 27 min 37 s with live text on and "Nie wygaszaj ekranu" on. The spe
 
 Tasks T1–T6 of [M3-TASKS.md](M3-TASKS.md), on `m3-tasks`. **New files and a change in `project.yml`: run `xcodegen generate`.** No database schema change.
 
-- **Export all (FR-47):** Ustawienia → Kopia zapasowa. A folder `Mowa 2026-12-18 14.03` with one `.md` per session that has text, named `2026-12-12 14.03 Spotkanie.md`.
+- **Export all (FR-47):** Ustawienia → Kopia zapasowa. One tap saves to the app's own folder in Files, "Na moim iPhonie → Mowa → Kopie zapasowe" (owner's idea); "Eksportuj w inne miejsce…" opens the picker. **iOS deletes the app's folder with the app**, so use the second button before deleting it. Each export is a folder `Mowa 2026-12-18 14.03` with one `.md` per session that has text, named `2026-12-12 14.03 Spotkanie.md`.
 - **Share (FR-44):** a real `.md` or `.txt` file. The temporary copy is protected, and removed at the next launch or when a session view opens or closes more than 10 minutes later.
 - **Markdown:** characters with a meaning in Markdown are escaped, so "12. rocznica" doesn't become a list.
 - **Search (FR-43):** `LibrarySearch` filters in the database, off the main thread, 200 ms after typing stops. Matching alone takes 47 ms for 100 one-hour sessions (debug, Linux). A very common long word together with a rare short one is the slow case; no test covers its time.
