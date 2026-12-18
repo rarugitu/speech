@@ -94,13 +94,13 @@ Priorities: **P0** must be in the first usable version, **P1** should follow soo
 ### 6.4 Library
 
 - **FR-40 (P0)** Sessions save automatically as they go: each confirmed stretch is written straight away, and the audio behind it is deleted. A crash, kill or empty battery loses at most the last second of audio. The rest is transcribed at the next launch.
-- **FR-41 (P0)** The session list shows date, start time, duration, word count and a title. The title is taken from the first words and can be edited.
+- **FR-41 (P0)** The session list shows date, start time, duration, word count and a title. The title is taken from the first words and can be edited once the session has ended.
 - **FR-42 (P0)** The session view shows the full transcript with timestamps.
-- **FR-43 (P0)** Full-text search across all sessions ignores case and Polish accents, so "zolw" finds "żółw". Unicode doesn't define "ł" as "l" plus an accent mark, so standard accent folding leaves it unchanged. Search needs an explicit ł→l rule, applied to both the stored text and the query.
+- **FR-43 (P0)** Full-text search across all sessions ignores case and Polish accents, so "zolw" finds "żółw". Unicode doesn't define "ł" as "l" plus an accent mark, so standard accent folding leaves it unchanged. Search needs an explicit ł→l rule, applied to both the stored text and the query. A query of several words finds a session when all of them are in the same stretch, or all in the title (owner, 2026-12-18).
 - **FR-44 (P0)** A session can be copied or shared as plain text or Markdown, with or without timestamps.
-- **FR-45 (P1)** The user can correct the text of any stretch, and corrections are kept.
+- **FR-45 (P1)** The user can correct the text of any stretch, and corrections are kept. A session that is recording or being recovered can be read but not changed (owner, 2026-12-18).
 - **FR-46 (P0)** A session can be deleted, with a confirmation step.
-- **FR-47 (P1)** All sessions can be exported at once as Markdown files to the Files app, as a backup. With no sync, this is how a copy gets off the phone.
+- **FR-47 (P1)** All sessions can be exported at once as Markdown files to the Files app, as a backup. With no sync, this is how a copy gets off the phone. The export is a folder with one file per session; timestamps follow the setting in FR-61 (owner, 2026-12-18).
 - **FR-48 (P2)** Tags or folders, and favourites.
 
 ### 6.5 Setup and settings

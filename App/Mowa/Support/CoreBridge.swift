@@ -12,14 +12,6 @@ enum CoreBridge {
         SearchNormalizer.normalize(text)
     }
 
-    /// Accent-insensitive search over the title and every segment (FR-43).
-    static func matches(query: String, session: SessionRecord) -> Bool {
-        if SearchNormalizer.matches(query: query, in: normalizeForSearch(session.title)) {
-            return true
-        }
-        return session.segments.contains { SearchNormalizer.matches(query: query, in: $0.normalizedText) }
-    }
-
     static func wordCount(_ text: String) -> Int {
         TranscriptStats.wordCount(text)
     }

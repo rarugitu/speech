@@ -13,9 +13,9 @@ Last updated: 2026-12-18.
 |---|---|
 | PRD | v0.4. All open questions answered (Q1–Q9). |
 | Repo | `github.com/rarugitu/speech` (public, Apache-2.0). `main` = everything. Changes reach it only through a PR (§3). |
-| Core logic (`Packages/MowaCore`) | Done for M1, plus M2 drafts, search and the memory timeline. 48 tests pass (Linux, Swift 6.0.3). |
+| Core logic (`Packages/MowaCore`) | Done for M1, plus M2 drafts, search and the memory timeline. M3 export names, Markdown escaping and search queries. 68 tests pass (Linux, Swift 6.0.3). |
 | Engine (`Packages/MowaEngine`) | Written for M1. Compiles in Xcode. Not yet tested on the phone. |
-| iOS app (`App/`) | M1 screens plus the cheap parts of M3. **Builds in Xcode**. M2 (live words, option A), icon and search **build OK in Xcode** (2026-12-12). One-hour sessions measured on the phone (§7d–§7f), plus 28 minutes of slow speech with the screen on (§7h): NFR-1 and NFR-3 (screen on and locked) met; memory flat for an hour (NFR-5); a locked hour ran without iOS ending the app (R2, R13). |
+| iOS app (`App/`) | M1 screens, and M3 coded but not yet checked on the phone (§7i). M1 and M2 **build in Xcode**. M2 (live words, option A), icon and search **build OK in Xcode** (2026-12-12). One-hour sessions measured on the phone (§7d–§7f), plus 28 minutes of slow speech with the screen on (§7h): NFR-1 and NFR-3 (screen on and locked) met; memory flat for an hour (NFR-5); a locked hour ran without iOS ending the app (R2, R13). |
 | Models | Downloaded into `Models/` (not in git), pinned and checksummed in `models.lock`. |
 | Signing | Free **Personal Team** (Xcode required a team). Installs expire after 7 days. |
 | First run on the iPhone | **Works end to end.** Models load (~11 s on first launch only, fast after that), and text appears after each pause. |
@@ -136,7 +136,7 @@ Running on the phone:
 **Personal Team limits:**
 - The app stops opening **7 days** after installing. Run it from Xcode again at least weekly.
 - Reinstalling over the app keeps the transcripts.
-- **Don't delete the app from the phone**: that deletes all transcripts. Export them first (FR-47, not built yet).
+- **Don't delete the app from the phone**: that deletes all transcripts. Export them first: **Ustawienia → Kopia zapasowa → Eksportuj wszystkie sesje** (FR-47).
 
 **Build log:** Report navigator (**⌘9**) → the top **Build** entry. Filter with *All Issues*, or export it with **Editor → Export…**.
 
@@ -437,6 +437,25 @@ A session of 27 min 37 s with live text on and "Nie wygaszaj ekranu" on. The spe
 - The app now shows that range, and "ok." before the levels. Orange means the top of the range is over the target. The shortest session with a result is 20 minutes (was 30).
 - Saved sessions are shown the new way too; the stored data hasn't changed.
 
+## 7i. M3: library (2026-12-18)
+
+Tasks T1–T6 of [M3-TASKS.md](M3-TASKS.md), on `m3-tasks`. **New files and a change in `project.yml`: run `xcodegen generate`.** No database schema change.
+
+- **Export all (FR-47):** Ustawienia → Kopia zapasowa. A folder `Mowa 2026-12-18 14.03` with one `.md` per session that has text, named `2026-12-12 14.03 Spotkanie.md`.
+  - Considered and rejected (owner, 2026-12-18): saving to the app's own folder under "Na moim iPhonie" by default. iOS deletes that folder together with the app, so it isn't a backup.
+- **Share (FR-44):** a real `.md` or `.txt` file. The temporary copy is protected, and removed at the next launch or when a session view opens or closes more than 10 minutes later.
+- **Markdown:** characters with a meaning in Markdown are escaped, so "12. rocznica" doesn't become a list.
+- **Search (FR-43):** `LibrarySearch` filters in the database, off the main thread, 200 ms after typing stops. Matching alone takes 47 ms for 100 one-hour sessions (debug, Linux). A very common long word together with a rare short one is the slow case; no test covers its time.
+- **Edits (FR-41, FR-45, FR-46):** `LibraryEditor` makes every rename, correction and delete in a fresh context, so it starts from what the recorder saved last. `SessionController.isBusy` blocks changes while a session records, stops or waits for recovery. Deleting removes the database record first, then leftover audio.
+- **Fixes on the way:**
+  - the recorder's database context rolls back after a failed save, so an old change can't be saved later over a correction;
+  - in recovery, a database read error no longer counts as "session missing", which would have deleted its audio;
+  - a double start can't create two sessions;
+  - tapping "Zakończ" (or stopping right after "Wznów") while the microphone was still opening left it recording with no session. `DictationPipeline.stop()` now waits until it is open, then stops it;
+  - an open session that recovery deletes, because nothing was said, closes its view.
+
+**To check on the phone:** T7, plus: the list and the open session update after a correction, deleting from an open session, and the exported folder keeps its full name.
+
 ## 8. CI
 
 `.github/workflows/ci.yml`:
@@ -450,8 +469,8 @@ A session of 27 min 37 s with live text on and "Nie wygaszaj ekranu" on. The spe
   - `d48534e`: the manual checkout now authenticates with `basic x-access-token:<token>`. A `bearer` header failed with "could not read Username".
   - `039d97e`: core tests run in `docker run swift:6.0`, because `setup-swift` fails on `ubuntu-latest`, which is now Ubuntu 26.04.
   - Runs are cancelled when a newer push arrives (concurrency group). On `main`, changes only to `docs/`, `prd/` or `*.md` don't trigger CI.
-- **Status:** Linux core tests are **green**. The macOS job is **cancelled by GitHub**: "The job was not acquired by Runner of type hosted… capacity constraints… macOS arm64". It waits about 15 minutes in the queue, then gives up. It has never got far enough to build.
-  - It did get a `macos-26-arm64` runner once, and that run failed only at checkout.
+- **Status:** Linux core tests are **green**. The macOS job passes when it gets a runner: it built the app and ran its tests on `main` twice on 2026-12-12 (icon `86ea8fe`, search `5918f63`). Often GitHub has none free: "The job was not acquired by Runner of type hosted… capacity constraints… macOS arm64". The job then waits in the queue until GitHub gives up or the next push to `main` cancels it. On 2026-12-18 the job for `94cf89f` had waited 7 minutes when the next merge cancelled it, so M2's later changes have no iOS build in CI yet.
+  - *Corrected 2026-12-18:* this section used to say the job had never got far enough to build.
   - This is a GitHub capacity issue, not a code problem. **Decision (owner, 2026-12-12):** the macOS job runs **only on `main` and on manual runs**. PRs run only the Linux tests.
 - **Manual run:** GitHub → Actions → CI → *Run workflow* → pick the branch, or `gh workflow run CI --ref <branch>`.
 
@@ -466,7 +485,8 @@ A session of 27 min 37 s with live text on and "Nie wygaszaj ekranu" on. The spe
    - VAD threshold tuning (0.5 vs FluidAudio's 0.85);
    - live-words options A and B (D8).
 3. Check CI and fix whatever its first run reports.
-4. M2 option A is measured (§7a, §7d): NFR-1 met, screen-on battery 7.4 %/h. Memory is flat over an hour (§7e). A locked hour used 4.4 %/h (§7f). Screen on with live text and pauses: final text p90 0.77 s (§7h). Optional: 3 hours for NFR-5. Then the rest of M3 (export all, FR-47) and M4 (vocabulary, Live Activity).
+4. M2 option A is measured (§7a, §7d): NFR-1 met, screen-on battery 7.4 %/h. Memory is flat over an hour (§7e). A locked hour used 4.4 %/h (§7f). Screen on with live text and pauses: final text p90 0.77 s (§7h). Optional: 3 hours for NFR-5. Then M4 (vocabulary, Live Activity).
+5. **M3, the rest of the library:** coding tasks T1–T7 are in [M3-TASKS.md](M3-TASKS.md) (2026-12-18). Export first (FR-47), then search speed, then safe edits. Owner's decisions (2026-12-18, also in the PRD): a search for several words needs them all in one stretch or all in the title, as today; export all makes a folder of `.md` files; its timestamps follow the setting; no renaming or correcting while a session is recording or being recovered. T1–T6 are coded (§7i); T7, the check on the phone, is next.
 
 Known rough edges to watch for:
 - The `.record` audio category silences music from other apps while recording.

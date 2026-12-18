@@ -101,6 +101,38 @@ final class ScriptedSource: AudioSource, @unchecked Sendable {
     }
 }
 
+/// A microphone that opens only when the test says so, from the `gatedStart`-th start on.
+actor GatedSource: AudioSource {
+    private let source: ScriptedSource
+    private let gatedStart: Int
+    private var starts = 0
+    private var gate: CheckedContinuation<Void, Never>?
+    private(set) var isCapturing = false
+    var isWaiting: Bool { gate != nil }
+
+    init(_ source: ScriptedSource, gatedStart: Int) {
+        self.source = source
+        self.gatedStart = gatedStart
+    }
+
+    func open() {
+        gate?.resume()
+        gate = nil
+    }
+
+    func start() async throws -> AsyncThrowingStream<AudioSourceEvent, Error> {
+        starts += 1
+        if starts >= gatedStart { await withCheckedContinuation { gate = $0 } }
+        isCapturing = true
+        return try await source.start()
+    }
+
+    func stop() async {
+        isCapturing = false
+        await source.stop()
+    }
+}
+
 func waitUntil(timeout: Double = 5, _ condition: @escaping () async -> Bool) async -> Bool {
     let deadline = Date().addingTimeInterval(timeout)
     while Date() < deadline {

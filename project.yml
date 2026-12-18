@@ -51,6 +51,14 @@ targets:
         LSRequiresIPhoneOS: true
         NSMicrophoneUsageDescription: "Mowa zamienia Twoją mowę na tekst na tym iPhonie, bez internetu. Dźwięk jest usuwany zaraz po zamianie na tekst."
         UIBackgroundModes: [audio]
+        # Sharing a session as .md (TranscriptFile.swift).
+        UTImportedTypeDeclarations:
+          - UTTypeIdentifier: net.daringfireball.markdown
+            UTTypeDescription: Markdown
+            UTTypeConformsTo: [public.plain-text]
+            UTTypeTagSpecification:
+              public.filename-extension: [md, markdown]
+              public.mime-type: [text/markdown]
         UILaunchScreen: {}
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false

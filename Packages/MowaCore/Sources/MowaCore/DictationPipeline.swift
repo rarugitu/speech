@@ -55,6 +55,11 @@ public actor DictationPipeline {
     private var captureTask: Task<Void, Never>?
     private var finalPassTask: Task<Void, Never>?
 
+    /// True while `start()` or `resume()` waits for the microphone to open. `stop()` waits
+    /// for it too: otherwise capture would begin after the session had ended.
+    private var isOpening = false
+    private var openingWaiters: [CheckedContinuation<Void, Never>] = []
+
     private var status = PipelineStatus(state: .idle)
     private var lastStatusEmit = Date.distantPast
     private var subscribers: [UUID: AsyncStream<PipelineStatus>.Continuation] = [:]
@@ -110,7 +115,9 @@ public actor DictationPipeline {
 
     /// Starts capture and the final pass.
     public func start() async throws {
-        guard status.state == .idle else { return }
+        guard status.state == .idle, !isOpening else { return }
+        isOpening = true
+        defer { finishOpening() }
         let (stream, continuation) = AsyncStream<Job>.makeStream(bufferingPolicy: .unbounded)
         jobs = continuation
         finalPassTask = Task { await self.runFinalPass(stream) }
@@ -128,7 +135,9 @@ public actor DictationPipeline {
 
     /// Restarts capture after `pause()`. The audio timeline continues where it stopped.
     public func resume() async throws {
-        guard status.state == .paused else { return }
+        guard status.state == .paused, !isOpening else { return }
+        isOpening = true
+        defer { finishOpening() }
         await vad.reset()
         try await startCapture()
         setState(.recording)
@@ -137,6 +146,7 @@ public actor DictationPipeline {
     /// Ends the session: stops capture, closes the open stretch, waits until every queued
     /// stretch is transcribed and saved, then deletes the session's audio.
     public func stop() async throws {
+        if isOpening { await withCheckedContinuation { openingWaiters.append($0) } }
         switch status.state {
         case .finished, .finishing: return
         case .idle:
@@ -225,6 +235,13 @@ public actor DictationPipeline {
     }
 
     // MARK: - Capture
+
+    private func finishOpening() {
+        isOpening = false
+        let waiters = openingWaiters
+        openingWaiters = []
+        for waiter in waiters { waiter.resume() }
+    }
 
     private func startCapture() async throws {
         let stream = try await source.start()
