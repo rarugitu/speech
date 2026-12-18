@@ -15,7 +15,7 @@ Last updated: 2026-12-18.
 | Repo | `github.com/rarugitu/speech` (public, Apache-2.0). `main` = everything. Changes reach it only through a PR (§3). |
 | Core logic (`Packages/MowaCore`) | Done for M1, plus M2 drafts, search and the memory timeline. M3 export names, Markdown escaping and search queries. 68 tests pass (Linux, Swift 6.0.3). |
 | Engine (`Packages/MowaEngine`) | Written for M1. Compiles in Xcode. Not yet tested on the phone. |
-| iOS app (`App/`) | M1 screens, and M3 coded but not yet checked on the phone (§7i). M1 and M2 **build in Xcode**. M2 (live words, option A), icon and search **build OK in Xcode** (2026-12-12). One-hour sessions measured on the phone (§7d–§7f), plus 28 minutes of slow speech with the screen on (§7h): NFR-1 and NFR-3 (screen on and locked) met; memory flat for an hour (NFR-5); a locked hour ran without iOS ending the app (R2, R13). |
+| iOS app (`App/`) | M1, M2 and M3 (library, §7i) **build in Xcode** and work on the phone. M2 (live words, option A), icon and search **build OK in Xcode** (2026-12-12). One-hour sessions measured on the phone (§7d–§7f), plus 28 minutes of slow speech with the screen on (§7h): NFR-1 and NFR-3 (screen on and locked) met; memory flat for an hour (NFR-5); a locked hour ran without iOS ending the app (R2, R13). |
 | Models | Downloaded into `Models/` (not in git), pinned and checksummed in `models.lock`. |
 | Signing | Free **Personal Team** (Xcode required a team). Installs expire after 7 days. |
 | First run on the iPhone | **Works end to end.** Models load (~11 s on first launch only, fast after that), and text appears after each pause. |
@@ -439,7 +439,7 @@ A session of 27 min 37 s with live text on and "Nie wygaszaj ekranu" on. The spe
 
 ## 7i. M3: library (2026-12-18)
 
-Tasks T1–T6 of [M3-TASKS.md](M3-TASKS.md), on `m3-tasks`. **New files and a change in `project.yml`: run `xcodegen generate`.** No database schema change.
+Tasks T1–T6 of [M3-TASKS.md](M3-TASKS.md), merged as `9526976` (PR #3). **New files and a change in `project.yml`: run `xcodegen generate`.** No database schema change.
 
 - **Export all (FR-47):** Ustawienia → Kopia zapasowa. A folder `Mowa 2026-12-18 14.03` with one `.md` per session that has text, named `2026-12-12 14.03 Spotkanie.md`.
   - Considered and rejected (owner, 2026-12-18): saving to the app's own folder under "Na moim iPhonie" by default. iOS deletes that folder together with the app, so it isn't a backup.
@@ -454,7 +454,9 @@ Tasks T1–T6 of [M3-TASKS.md](M3-TASKS.md), on `m3-tasks`. **New files and a ch
   - tapping "Zakończ" (or stopping right after "Wznów") while the microphone was still opening left it recording with no session. `DictationPipeline.stop()` now waits until it is open, then stops it;
   - an open session that recovery deletes, because nothing was said, closes its view.
 
-**To check on the phone:** T7, plus: the list and the open session update after a correction, deleting from an open session, and the exported folder keeps its full name.
+**Checked on the phone (owner, 2026-12-18, build `9526976`): everything works. M3 is done.** The list was T7, plus: the folder's full name, updates after a correction and a rename, deleting an open session, no changes to a session while it records, and "Zakończ" right after the start.
+
+**Still to run:** the app tests (`App/MowaTests`), which include the 300 ms search test with a real database. CI had no macOS runner that day. Until then, the 300 ms criterion is confirmed only for the matching (T4, Linux). ⌘U in Xcode runs them too.
 
 ## 8. CI
 
@@ -486,7 +488,8 @@ Tasks T1–T6 of [M3-TASKS.md](M3-TASKS.md), on `m3-tasks`. **New files and a ch
    - live-words options A and B (D8).
 3. Check CI and fix whatever its first run reports.
 4. M2 option A is measured (§7a, §7d): NFR-1 met, screen-on battery 7.4 %/h. Memory is flat over an hour (§7e). A locked hour used 4.4 %/h (§7f). Screen on with live text and pauses: final text p90 0.77 s (§7h). Optional: 3 hours for NFR-5. Then M4 (vocabulary, Live Activity).
-5. **M3, the rest of the library:** coding tasks T1–T7 are in [M3-TASKS.md](M3-TASKS.md) (2026-12-18). Export first (FR-47), then search speed, then safe edits. Owner's decisions (2026-12-18, also in the PRD): a search for several words needs them all in one stretch or all in the title, as today; export all makes a folder of `.md` files; its timestamps follow the setting; no renaming or correcting while a session is recording or being recovered. T1–T6 are coded (§7i); T7, the check on the phone, is next.
+5. ~~M3, the rest of the library~~ (done 2026-12-18, §7i; the app tests still have to run once): coding tasks T1–T7 are in [M3-TASKS.md](M3-TASKS.md) (2026-12-18). Export first (FR-47), then search speed, then safe edits. Owner's decisions (2026-12-18, also in the PRD): a search for several words needs them all in one stretch or all in the title, as today; export all makes a folder of `.md` files; its timestamps follow the setting; no renaming or correcting while a session is recording or being recovered.
+6. **Next: M4** (PRD §10): the custom vocabulary and its editor, and the Live Activity.
 
 Known rough edges to watch for:
 - The `.record` audio category silences music from other apps while recording.

@@ -239,6 +239,8 @@ Accent-insensitive search (with the ł rule), copy and share, Markdown and plain
 - *(auto)* "zolw" finds "żółw", and "Lodz" finds "Łódź".
 - *(device)* Exported files open in Files and Notes.
 
+**Done 2026-12-18**, checked on the owner's iPhone. The 300 ms test with the real database still has to run once on a simulator.
+
 ### M4: Vocabulary, settings, finishing touches (P1/P2)
 
 The custom vocabulary editor, settings, the About page with licences, and the Live Activity.
