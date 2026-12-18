@@ -80,22 +80,17 @@ Also recorded in the PRD (FR-7, FR-30, FR-47, FR-62, §9, §10).
 
 ### T1. Owner: try the keyword model on the Mac (R4)
 
-Decides whether T5 is worth building. FluidAudio's own command-line tool is enough; no Mowa code is needed. It downloads the models to the Mac, not into the app.
+Decides whether T5 is worth building. The tool in `Tools/vocabulary-trial/` runs FluidAudio's keyword model on your recordings. It isn't part of the app. It uses the Ultra model from `Models/` and downloads the keyword model (about 100 MB) to the Mac on the first run.
 
 - [ ] List 10 or more English terms you really use, one per line, in `TestData/vocabulary/terms.txt`. Misspelled variants go after a colon: `Kubernetes: kuber netis`.
 - [ ] Record 5–10 minutes in short files in `TestData/vocabulary/` (git ignores it):
   - Polish sentences with these terms, each at least 3 times, also with endings ("w Kubernetesie", "z GitHuba");
   - at least 3 minutes of ordinary Polish without any of them.
 - [ ] Write what was said into a `.txt` with the same name as each recording. T6 needs it.
-- [ ] Run each file with and without the list:
+- [ ] Open `Tools/vocabulary-trial/Package.swift` in Xcode, choose the scheme `VocabularyTrial` and **My Mac**, and press ⌘R. Close `Mowa.xcodeproj` first if Xcode can't load the package.
+- [ ] Read `TestData/vocabulary/wynik.txt`: for each recording, the text without the list and every word the list would change, at two levels of strictness (0.6 and 0.7).
 
-```bash
-git clone --depth 1 --branch v0.17.7 https://github.com/FluidInference/FluidAudio.git && cd FluidAudio
-swift run -c release fluidaudiocli transcribe <file> --model-version ultra --language pl \
-  --custom-vocab <terms.txt> --vocab-disable-spotter-rescue --vocab-min-similarity 0.6
-```
-
-**Passed when** at least 8 of 10 wrongly written terms are found, and ordinary Polish words are left alone. If some are replaced, try `0.7`. Lost endings don't count here: T2 handles them.
+**Passed when** at least 8 of 10 wrongly written terms are found, and ordinary Polish words are left alone. If some are replaced at 0.6, judge by 0.7. Lost endings don't count here: T2 handles them.
 
 ### T2. Core: the word list and the correction rule
 
