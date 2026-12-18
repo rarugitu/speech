@@ -9,7 +9,7 @@ History and setup: [DEVELOPMENT-LOG.md](DEVELOPMENT-LOG.md).
 |---|---|---|---|
 | Export everything (FR-47) | Nothing | All of it. It is the only backup: deleting the app deletes the transcripts. | T1, T2 |
 | Copy, share, Markdown and plain text (FR-44) | Copy works. Share sends the text as a string. | A real `.md` / `.txt` file, which the exit check "files open in Files and Notes" needs. | T1, T3 |
-| Search (FR-43) | Works, with ł→l and highlighting | The 300 ms check. Search runs on the main thread at every keystroke. Words from different stretches don't match together. | T4, T5 |
+| Search (FR-43) | Works, with ł→l and highlighting | The 300 ms check. Search runs on the main thread at every keystroke. | T4, T5 |
 | Correcting text (FR-45) | Works | Safe during a running session. Errors are hidden. | T6 |
 | Titles (FR-41) | Work | Same as above. The automatic title keeps the old words after a correction. | T6 |
 | Deleting (FR-46) | Works, with confirmation | Leftover audio of an interrupted session stays until the next launch. Errors are hidden. | T6 |
@@ -24,16 +24,16 @@ Not in M3: tags, folders and favourites (FR-48, P2).
 | *(auto)* "zolw" finds "żółw", and "Lodz" finds "Łódź" | T4, T5 |
 | *(device)* Exported files open in Files and Notes | T7 |
 
-## 2. Choices to confirm
+## 2. Decisions (owner, 2026-12-18)
 
-The tasks assume the recommended option. Each one is cheap to change before its task starts. Once confirmed, record them in the PRD.
+| # | Question | Decision |
+|---|---|---|
+| C1 | Should a search for two words find a session where they are far apart? | **No.** All the words must be in the same stretch (at most 14 s), or all in the title. This is how search works today. |
+| C2 | Export all as a folder or a zip? | **A folder** of `.md` files. |
+| C3 | Timestamps in the exported files? | **Follow the setting** "Pokazuj znaczniki czasu". |
+| C4 | Can a session be renamed or corrected while it is recording or being recovered? | **No**, only afterwards. The recorder is then the only writer of the session, as `SwiftDataTranscriptSink` already assumes. |
 
-| # | Question | Recommended | Why |
-|---|---|---|---|
-| C1 | Should a search for two words find a session where they are in different stretches? | **Yes.** Every word must occur somewhere in the session, title included. | A stretch is at most 14 s, so today "budżet Kraków" misses a meeting that mentions both a minute apart. |
-| C2 | Export all as a folder or a zip? | **A folder** of `.md` files. | FR-47 asks for Markdown files in Files. They open directly, with nothing to unpack. |
-| C3 | Timestamps in the exported files? | **Follow the setting** "Pokazuj znaczniki czasu". | No extra switch. |
-| C4 | Can a session be renamed or corrected while it is recording or being recovered? | **No**, only afterwards. | The recorder is then the only writer of the session, as `SwiftDataTranscriptSink` already assumes. |
+Also recorded in the PRD (FR-41, FR-43, FR-45, FR-47).
 
 ## 3. Rules for every task
 
@@ -109,19 +109,18 @@ Export goes first, because it is the only protection against losing transcripts.
 
 **Check first in Xcode:** that iOS knows the Markdown type (`UTType(filenameExtension: "md")`). If not, declare it in `project.yml`.
 
-### T4. Core: search a whole session, and the 300 ms check
+### T4. Core: normalise the query once, and the 300 ms check
 
 **Files:** new `SearchQuery.swift` in MowaCore, `SearchNormalizer.swift:34`, tests.
 
 - [ ] `SearchQuery(_ text:)` normalises the query **once** and keeps its words. Today every stretch normalises it again.
-- [ ] `matches(title:segments:)`: every word occurs in the title or in any stretch (C1).
-- [ ] `bestSegment(in:)`: the stretch with the most query words, the earliest on a tie. The result row takes its excerpt from it.
-- [ ] `SearchNormalizer.matches` stays and uses `SearchQuery`.
+- [ ] `matches(_ normalizedText:)`: every word occurs in this one text (C1). An empty query matches everything, as today.
+- [ ] `longestWord`, which T5 uses for the database filter.
+- [ ] `SearchNormalizer.matches` stays and uses `SearchQuery`, so the results don't change.
 
 **Tests:**
 - "zolw" finds "żółw", "Lodz" finds "Łódź";
-- two words in different stretches, and one in the title plus one in the text;
-- a missing word means no match;
+- two words in one stretch match, in any order; the same words in two different stretches don't (C1);
 - 100 sessions of 300 stretches, a word that occurs nowhere (the slowest case): under 300 ms.
 
 **Measured 2026-12-18** in the Linux sandbox, not on the phone, with 100 sessions × 300 stretches × 30 words and a word that occurs nowhere:
@@ -137,7 +136,10 @@ This is the matching alone, without loading from the database. The list also run
 
 **Files:** new `App/Mowa/Persistence/LibrarySearch.swift`, `SessionListView.swift`, `CoreBridge.swift:16`, app tests.
 
-- [ ] `LibrarySearch`, a `@ModelActor`. For each query word it fetches the stretches whose `normalizedText` contains it, so the database does the filtering. It then combines the session IDs with the title matches (C1) and returns IDs and excerpts.
+- [ ] `LibrarySearch`, a `@ModelActor`:
+  - fetch only the stretches whose `normalizedText` contains the query's longest word, so the database does most of the filtering;
+  - keep those that contain every word (`SearchQuery.matches`, C1), and add the sessions whose title does;
+  - return session IDs, each with the excerpt of its first matching stretch, as today.
 - [ ] `SessionListView` keeps the results in state:
   - 200 ms after typing stops, as the transcript search does; a new keystroke cancels the old search;
   - the old results stay until the new ones arrive, and "Brak wyników" appears only after a finished search;
@@ -147,7 +149,7 @@ This is the matching alone, without loading from the database. The list also run
 
 **Tests (app), on a store on disk, because an in-memory one hides the loading cost:**
 - 100 seeded sessions × 300 stretches: a common word and a missing word, each under 300 ms (median of 5);
-- "zolw" and "Lodz" through `LibrarySearch`.
+- "zolw" and "Lodz" through `LibrarySearch`, and two words that only occur in different stretches: no result (C1).
 - Fix `MowaTests.swift:31`: its `||` hides that "zolw laka" doesn't match "łąkę". Expect "zolw lake" to match.
 
 **Done when:** the tests pass and typing in the search field doesn't stutter on the phone.
@@ -173,6 +175,6 @@ This is the matching alone, without loading from the database. The list also run
 - [ ] Export all → Files → a folder on the iPhone. Open one `.md` in Files and one in Notes.
 - [ ] Share one session as `.md` and one as `.txt`, to Files and to Notes.
 - [ ] Check Polish letters, the timestamps and a title with `/` or `:`.
-- [ ] Search in the real library: "zolw", "Lodz", two words from different parts of a session.
+- [ ] Search in the real library: "zolw", "Lodz", two words from one sentence.
 - [ ] Repeat the export and the search in airplane mode (NFR-6).
 - [ ] Record the results in the log, mark M3 done, and change the log's "Export them first (FR-47, not built yet)".

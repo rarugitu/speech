@@ -467,7 +467,7 @@ A session of 27 min 37 s with live text on and "Nie wygaszaj ekranu" on. The spe
    - live-words options A and B (D8).
 3. Check CI and fix whatever its first run reports.
 4. M2 option A is measured (§7a, §7d): NFR-1 met, screen-on battery 7.4 %/h. Memory is flat over an hour (§7e). A locked hour used 4.4 %/h (§7f). Screen on with live text and pauses: final text p90 0.77 s (§7h). Optional: 3 hours for NFR-5. Then M4 (vocabulary, Live Activity).
-5. **M3, the rest of the library:** coding tasks T1–T7 are in [M3-TASKS.md](M3-TASKS.md) (2026-12-18). Export first (FR-47), then search speed, then safe edits. Four choices there (C1–C4) wait for the owner's confirmation. Nothing is coded yet.
+5. **M3, the rest of the library:** coding tasks T1–T7 are in [M3-TASKS.md](M3-TASKS.md) (2026-12-18). Export first (FR-47), then search speed, then safe edits. Owner's decisions (2026-12-18, also in the PRD): a search for several words needs them all in one stretch or all in the title, as today; export all makes a folder of `.md` files; its timestamps follow the setting; no renaming or correcting while a session is recording or being recovered. Nothing is coded yet.
 
 Known rough edges to watch for:
 - The `.record` audio category silences music from other apps while recording.
