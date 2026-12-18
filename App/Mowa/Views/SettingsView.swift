@@ -1,18 +1,31 @@
 import Charts
+import SwiftData
 import SwiftUI
+import UniformTypeIdentifiers
 import MowaCore
 import MowaEngine
 
-/// Settings (FR-61): live text, timestamps, keep screen on, About, and
+private enum BackupResult {
+    case exported(Int)
+    case failed(String)
+}
+
+/// Settings (FR-61): live text, timestamps, keep screen on, backup (FR-47), About, and
 /// diagnostics for the M0/M2 measurements (NFR-1, NFR-3, NFR-5).
 struct SettingsView: View {
     @Environment(SessionController.self) private var controller
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var context
+    @Query private var sessions: [SessionRecord]
     @AppStorage(SettingsKey.showTimestamps) private var showTimestamps = true
     @AppStorage(SettingsKey.keepScreenOn) private var keepScreenOn = false
     @AppStorage(SettingsKey.liveText) private var liveText = true
     @State private var timings: [String: TimeInterval] = [:]
     @State private var battery: [BatteryMeasurement] = []
+    @State private var isPreparingBackup = false
+    @State private var isSavingBackup = false
+    @State private var backupFolder: ExportFolderDocument?
+    @State private var backupResult: BackupResult?
 
     var body: some View {
         NavigationStack {
@@ -32,6 +45,7 @@ struct SettingsView: View {
                 } footer: {
                     Text("Nagrywanie działa też przy zablokowanym ekranie. Włączony ekran zużywa więcej baterii.")
                 }
+                backupSection
                 Section {
                     NavigationLink("O aplikacji") { AboutView() }
                 }
@@ -63,6 +77,77 @@ struct SettingsView: View {
             .task(id: controller.engineState) {
                 timings = await EngineProvider.shared.lastPreparationTimings
             }
+            .fileExporter(
+                isPresented: $isSavingBackup,
+                document: backupFolder,
+                contentTypes: [.folder],
+                defaultFilename: backupFolder?.export.folderName,
+                onCompletion: { backupFinished($0) },
+                onCancellation: { backupFolder = nil }
+            )
+        }
+    }
+
+    // MARK: - Backup (FR-47)
+
+    private var backupSection: some View {
+        Section {
+            Button {
+                Task { await prepareBackup() }
+            } label: {
+                HStack {
+                    Text("Eksportuj wszystkie sesje")
+                    if isPreparingBackup {
+                        Spacer()
+                        ProgressView()
+                            .accessibilityLabel("Przygotowywanie kopii")
+                    }
+                }
+            }
+            .disabled(sessions.isEmpty || isPreparingBackup)
+            switch backupResult {
+            case .exported(let count):
+                Text("Wyeksportowano \(count) \(PolishFormat.plural(count, one: "sesję", few: "sesje", many: "sesji"))")
+                    .foregroundStyle(.secondary)
+            case .failed(let message):
+                Text(message)
+                    .foregroundStyle(.orange)
+            case nil:
+                EmptyView()
+            }
+        } header: {
+            Text("Kopia zapasowa")
+        } footer: {
+            Text("Zapisuje folder z plikiem Markdown dla każdej sesji, która ma tekst. Usunięcie aplikacji usuwa transkrypcje, więc najpierw zrób kopię.")
+        }
+    }
+
+    private func prepareBackup() async {
+        isPreparingBackup = true
+        backupResult = nil
+        defer { isPreparingBackup = false }
+        do {
+            let export = try await LibraryExporter.exportAll(from: context.container, includeTimestamps: showTimestamps)
+            guard !export.files.isEmpty else {
+                backupResult = .failed("Żadna sesja nie ma jeszcze tekstu do wyeksportowania.")
+                return
+            }
+            backupFolder = ExportFolderDocument(export: export)
+            isSavingBackup = true
+        } catch {
+            backupResult = .failed("Nie udało się przygotować kopii: \(error.localizedDescription)")
+        }
+    }
+
+    private func backupFinished(_ result: Result<URL, any Error>) {
+        let count = backupFolder?.export.files.count ?? 0
+        backupFolder = nil
+        switch result {
+        case .success:
+            backupResult = .exported(count)
+        case .failure(let error):
+            if (error as? CocoaError)?.code == .userCancelled { return }
+            backupResult = .failed("Nie udało się zapisać kopii: \(error.localizedDescription)")
         }
     }
 

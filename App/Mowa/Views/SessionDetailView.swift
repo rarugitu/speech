@@ -25,6 +25,7 @@ struct SessionDetailView: View {
     @State private var shareFormat: ShareFormat = .plainText
     @State private var shareTimestamps = true
     @State private var didCopy = false
+    @State private var shareError: String?
 
     // In-transcript search (FR-43).
     @State private var searchText: String
@@ -51,8 +52,15 @@ struct SessionDetailView: View {
 
     private var isActive: Bool { session.id == controller.activeSessionID }
 
-    private var exportText: String {
-        CoreBridge.exportText(for: session, format: shareFormat, includeTimestamps: shareTimestamps)
+    /// Only describes what to share: the text is read when the user shares it.
+    private var transcriptFile: TranscriptFile {
+        TranscriptFile(
+            container: context.container,
+            sessionID: session.id,
+            format: shareFormat,
+            includeTimestamps: shareTimestamps,
+            onError: { shareError = $0 }
+        )
     }
 
     var body: some View {
@@ -64,6 +72,11 @@ struct SessionDetailView: View {
                     prompt: "Szukaj w tej transkrypcji"
                 )
                 .onSubmit(of: .search) { move(by: 1, proxy: proxy) }
+                .safeAreaInset(edge: .bottom) {
+                    if let shareError {
+                        shareErrorBar(shareError)
+                    }
+                }
                 .safeAreaInset(edge: .bottom) {
                     if !trimmedQuery.isEmpty {
                         searchBar(proxy: proxy)
@@ -96,7 +109,11 @@ struct SessionDetailView: View {
         } message: {
             Text("Transkrypcja zostanie trwale usunięta. Tej operacji nie można cofnąć.")
         }
-        .onAppear { shareTimestamps = showTimestamps }
+        .onAppear {
+            shareTimestamps = showTimestamps
+            TranscriptFile.removeCopies()
+        }
+        .onDisappear { TranscriptFile.removeCopies() }
     }
 
     private var transcriptList: some View {
@@ -145,11 +162,13 @@ struct SessionDetailView: View {
                         }
                     }
                     Toggle("Ze znacznikami czasu", isOn: $shareTimestamps)
-                    ShareLink(item: exportText) {
+                    ShareLink(item: transcriptFile, preview: SharePreview(session.displayTitle)) {
                         Label("Udostępnij", systemImage: "square.and.arrow.up")
                     }
                     Button {
-                        UIPasteboard.general.string = exportText
+                        UIPasteboard.general.string = CoreBridge.exportText(
+                            for: session, format: shareFormat, includeTimestamps: shareTimestamps
+                        )
                         didCopy = true
                     } label: {
                         Label("Kopiuj", systemImage: "doc.on.doc")
@@ -172,6 +191,26 @@ struct SessionDetailView: View {
                 }
                 .accessibilityLabel("Więcej")
             }
+    }
+
+    /// A bar and not an alert: the share sheet is still open when preparing the file
+    /// fails, and an alert can't be shown over it.
+    private func shareErrorBar(_ message: String) -> some View {
+        HStack(spacing: 16) {
+            Label(message, systemImage: "exclamationmark.triangle")
+                .font(.footnote)
+                .foregroundStyle(.orange)
+            Spacer()
+            Button {
+                shareError = nil
+            } label: {
+                Image(systemName: "xmark")
+            }
+            .accessibilityLabel("Zamknij")
+        }
+        .padding(.horizontal)
+        .padding(.vertical, 10)
+        .background(.bar)
     }
 
     // MARK: - In-transcript search

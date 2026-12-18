@@ -56,9 +56,4 @@ enum SearchHighlight {
         guard !trimmed.isEmpty, let snippet = SearchHighlighter.snippet(of: text, query: trimmed) else { return nil }
         return highlighted(snippet.text, ranges: snippet.ranges)
     }
-
-    /// True if every query word occurs in the (already normalised) text.
-    static func matchesAll(query: String, normalizedText: String) -> Bool {
-        SearchNormalizer.matches(query: query, in: normalizedText)
-    }
 }

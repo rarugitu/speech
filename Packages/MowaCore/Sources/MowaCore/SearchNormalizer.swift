@@ -29,9 +29,8 @@ public enum SearchNormalizer {
     }
 
     /// True if every word of the query occurs in the (already normalised) text.
-    /// An empty query matches everything.
+    /// An empty query matches everything. For many texts, make one `SearchQuery` instead.
     public static func matches(query: String, in normalizedText: String) -> Bool {
-        let words = normalize(query).split(separator: " ")
-        return words.allSatisfy { normalizedText.contains($0) }
+        SearchQuery(query).matches(normalizedText)
     }
 }

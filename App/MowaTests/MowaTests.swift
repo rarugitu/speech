@@ -28,7 +28,8 @@ struct TranscriptSinkTests {
         #expect(saved.durationSeconds == 2)
         #expect(!saved.title.isEmpty)
         #expect(saved.segments.first?.originalText == "Żółw idzie powoli przez łąkę.")
-        #expect(CoreBridge.matches(query: "zolw laka", session: saved) || CoreBridge.matches(query: "zolw", session: saved))
+        let normalizedText = try #require(saved.segments.first?.normalizedText)
+        #expect(SearchQuery("zolw lake").matches(normalizedText))
     }
 
     @Test func emptySessionIsDeletedOnFinish() async throws {

@@ -28,12 +28,13 @@ public struct TranscriptDocument: Sendable, Equatable {
     public var wordCount: Int { segments.reduce(0) { $0 + TranscriptStats.wordCount($1.text) } }
 
     /// Renders the document. The header is in Polish (D10).
+    /// In Markdown the title and the text are escaped, so they're shown as they were said or typed.
     public func render(format: ExportFormat, options: ExportOptions = ExportOptions(), timeZone: TimeZone = .current) -> String {
         let meta = "Nagrano: \(TranscriptStats.formatDate(startedAt, timeZone: timeZone)) · Czas: \(TranscriptStats.formatDuration(durationSeconds)) · Słowa: \(wordCount)"
         var lines: [String] = []
         switch format {
         case .markdown:
-            lines.append("# \(title)")
+            lines.append("# \(MarkdownEscaper.heading(title))")
             lines.append("")
             lines.append("*\(meta)*")
         case .plainText:
@@ -42,7 +43,10 @@ public struct TranscriptDocument: Sendable, Equatable {
         }
         for entry in segments {
             lines.append("")
-            let text = entry.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            var text = entry.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if format == .markdown {
+                text = MarkdownEscaper.text(text, afterPrefix: options.includeTimestamps)
+            }
             guard options.includeTimestamps else { lines.append(text); continue }
             let stamp = "[\(TranscriptStats.formatTimestamp(entry.offsetSeconds))]"
             lines.append(format == .markdown ? "**\(stamp)** \(text)" : "\(stamp) \(text)")
