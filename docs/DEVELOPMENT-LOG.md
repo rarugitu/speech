@@ -450,8 +450,8 @@ A session of 27 min 37 s with live text on and "Nie wygaszaj ekranu" on. The spe
   - `d48534e`: the manual checkout now authenticates with `basic x-access-token:<token>`. A `bearer` header failed with "could not read Username".
   - `039d97e`: core tests run in `docker run swift:6.0`, because `setup-swift` fails on `ubuntu-latest`, which is now Ubuntu 26.04.
   - Runs are cancelled when a newer push arrives (concurrency group). On `main`, changes only to `docs/`, `prd/` or `*.md` don't trigger CI.
-- **Status:** Linux core tests are **green**. The macOS job is **cancelled by GitHub**: "The job was not acquired by Runner of type hosted… capacity constraints… macOS arm64". It waits about 15 minutes in the queue, then gives up. It has never got far enough to build.
-  - It did get a `macos-26-arm64` runner once, and that run failed only at checkout.
+- **Status:** Linux core tests are **green**. The macOS job passes when it gets a runner: it built the app and ran its tests on `main` twice on 2026-12-12 (icon `86ea8fe`, search `5918f63`). Often GitHub has none free: "The job was not acquired by Runner of type hosted… capacity constraints… macOS arm64". The job then waits in the queue until GitHub gives up or the next push to `main` cancels it. On 2026-12-18 the job for `94cf89f` had waited 7 minutes when the next merge cancelled it, so M2's later changes have no iOS build in CI yet.
+  - *Corrected 2026-12-18:* this section used to say the job had never got far enough to build.
   - This is a GitHub capacity issue, not a code problem. **Decision (owner, 2026-12-12):** the macOS job runs **only on `main` and on manual runs**. PRs run only the Linux tests.
 - **Manual run:** GitHub → Actions → CI → *Run workflow* → pick the branch, or `gh workflow run CI --ref <branch>`.
 
@@ -466,7 +466,8 @@ A session of 27 min 37 s with live text on and "Nie wygaszaj ekranu" on. The spe
    - VAD threshold tuning (0.5 vs FluidAudio's 0.85);
    - live-words options A and B (D8).
 3. Check CI and fix whatever its first run reports.
-4. M2 option A is measured (§7a, §7d): NFR-1 met, screen-on battery 7.4 %/h. Memory is flat over an hour (§7e). A locked hour used 4.4 %/h (§7f). Screen on with live text and pauses: final text p90 0.77 s (§7h). Optional: 3 hours for NFR-5. Then the rest of M3 (export all, FR-47) and M4 (vocabulary, Live Activity).
+4. M2 option A is measured (§7a, §7d): NFR-1 met, screen-on battery 7.4 %/h. Memory is flat over an hour (§7e). A locked hour used 4.4 %/h (§7f). Screen on with live text and pauses: final text p90 0.77 s (§7h). Optional: 3 hours for NFR-5. Then M4 (vocabulary, Live Activity).
+5. **M3, the rest of the library:** coding tasks T1–T7 are in [M3-TASKS.md](M3-TASKS.md) (2026-12-18). Export first (FR-47), then search speed, then safe edits. Four choices there (C1–C4) wait for the owner's confirmation. Nothing is coded yet.
 
 Known rough edges to watch for:
 - The `.record` audio category silences music from other apps while recording.
