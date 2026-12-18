@@ -2,7 +2,7 @@ import XCTest
 @testable import MowaCore
 
 final class PipelineTests: XCTestCase {
-    private func makePipeline(_ source: ScriptedSource, recognizer: FakeRecognizer = FakeRecognizer(), root: URL = makeTempDir())
+    private func makePipeline(_ source: any AudioSource, recognizer: FakeRecognizer = FakeRecognizer(), root: URL = makeTempDir())
         -> (DictationPipeline, MemorySink, AudioBufferStore, UUID) {
         let sink = MemorySink()
         let store = AudioBufferStore(rootDirectory: root)
@@ -28,6 +28,35 @@ final class PipelineTests: XCTestCase {
         let final = await p.currentStatus
         XCTAssertEqual(final.state, .finished)
         XCTAssertEqual(final.backlogSeconds, 0)
+    }
+
+    /// "Zakończ" tapped while the microphone is still opening must not leave it on.
+    func testStopWhileMicrophoneOpensEndsTheSession() async throws {
+        for gatedStart in [1, 2] {  // 1: start(), 2: resume()
+            let script: [AudioSourceEvent] = [.samples(silence(0.5) + tone(1))]
+            let source = GatedSource(ScriptedSource([script, script]), gatedStart: gatedStart)
+            let (p, sink, store, _) = makePipeline(source)
+            if gatedStart == 2 {
+                try await p.start()
+                await p.pause()
+            }
+            let opening = Task { gatedStart == 1 ? try await p.start() : try await p.resume() }
+            let waiting = await waitUntil { await source.isWaiting }
+            XCTAssertTrue(waiting)
+            let stopping = Task { try await p.stop() }
+            try await Task.sleep(nanoseconds: 50_000_000)  // lets stop() get in first
+            await source.open()
+            try await opening.value
+            try await stopping.value
+
+            let state = await p.currentStatus.state
+            let isCapturing = await source.isCapturing
+            let segments = await sink.segments
+            XCTAssertEqual(state, .finished)
+            XCTAssertFalse(isCapturing)
+            XCTAssertEqual(segments.count, gatedStart)
+            XCTAssertEqual(try store.pendingSessionIDs(), [])
+        }
     }
 
     func testSpeechRunningIntoStopIsFlushed() async throws {

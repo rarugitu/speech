@@ -26,6 +26,9 @@ final class SessionController {
     /// Sessions whose leftover audio is being transcribed or waits for it, also while
     /// the engines load. Each one leaves when its recovery ends, even if it failed.
     private var awaitingRecovery: Set<UUID> = []
+    /// Interrupted sessions without any text, which recovery deletes. Set before the
+    /// delete, so that an open session view stops reading the record.
+    private(set) var removedSessionIDs: Set<UUID> = []
     /// Shown as a banner while an interrupted session is being completed (NFR-8).
     private(set) var recoveryMessage: String?
     var errorMessage: String?
@@ -229,6 +232,8 @@ final class SessionController {
             refreshIdleTimer()
         } catch {
             errorMessage = "Nie udało się rozpocząć nagrywania: \(error.localizedDescription)"
+            // "Zakończ" tapped meanwhile: stop() ends the session itself.
+            guard recordingSessionID == session.id, !isStopping else { return }
             await tearDown(sessionID: session.id, recordedSeconds: nil)
             recordingSessionID = nil
         }
@@ -427,7 +432,7 @@ final class SessionController {
                     sink: sink,
                     config: .default
                 )
-                try await sink.finishSession(id, recordedSeconds: nil)
+                try await finishRecovered(id)
             } catch {
                 errorMessage = "Nie udało się odzyskać sesji: \(error.localizedDescription)"
             }
@@ -440,8 +445,21 @@ final class SessionController {
         let unfinished = incompleteSessions().map(\.id).filter { !isBusy($0) && !withAudio.contains($0) }
         awaitingRecovery = Set(unfinished)
         for id in unfinished {
-            _ = try? await sink.finishSession(id, recordedSeconds: nil)
+            try? await finishRecovered(id)
             awaitingRecovery.remove(id)
+        }
+    }
+
+    /// Marks a recovered session finished, or deletes it if nothing was said.
+    private func finishRecovered(_ id: UUID) async throws {
+        let segments = FetchDescriptor<SegmentRecord>(predicate: #Predicate { $0.sessionID == id })
+        if try container.mainContext.fetchCount(segments) == 0 { removedSessionIDs.insert(id) }
+        do {
+            let isKept = try await sink.finishSession(id, recordedSeconds: nil)
+            if isKept { removedSessionIDs.remove(id) }
+        } catch {
+            removedSessionIDs.remove(id)
+            throw error
         }
     }
 

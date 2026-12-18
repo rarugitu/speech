@@ -71,6 +71,9 @@ struct SessionDetailView: View {
         // A deleted session must not be read again while this view closes.
         if isDeleted {
             Color.clear
+        } else if controller.removedSessionIDs.contains(session.id) {
+            // Recovery found no text and deletes the session.
+            Color.clear.onAppear { dismiss() }
         } else {
             content
         }

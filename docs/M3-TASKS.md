@@ -3,6 +3,11 @@
 Prepared 2026-12-18 from the code at `d67c05c`. Requirements: [PRD](../prd/PRD-hello.md) §6.4 and §10 (M3).
 History and setup: [DEVELOPMENT-LOG.md](DEVELOPMENT-LOG.md).
 
+**Status 2026-12-18:** T1–T6 are coded, in one PR instead of the four in §4 (owner's request).
+T7, the check on the phone, is open. What was built and what is still unverified:
+[log §7i](DEVELOPMENT-LOG.md#7i-m3-library-2026-12-18). Section 1 and the "today" remarks
+describe the code before this work.
+
 ## 1. What is left
 
 | M3 item | Today | Missing | Task |
@@ -61,17 +66,17 @@ Export goes first, because it is the only protection against losing transcripts.
 
 **Files:** `TranscriptExport.swift`, new `ExportFileNamer.swift` (both in `Packages/MowaCore/Sources/MowaCore/`), tests.
 
-- [ ] `ExportFileNamer`: `2026-12-12 14.03 Spotkanie.md` from the start time, the title and the format. It sorts by date in Files.
+- [x] `ExportFileNamer`: `2026-12-12 14.03 Spotkanie.md` from the start time, the title and the format. It sorts by date in Files.
   - Replace `/`, `\`, `:` and control characters; collapse spaces; no leading or trailing dot.
   - Keep Polish letters, in composed Unicode form (NFC).
   - At most 200 UTF-8 bytes, cut between characters and never inside the extension.
   - Empty title: `Bez tytułu`.
-- [ ] Names are unique within one export: ` (2)`, ` (3)`… The comparison ignores case, because a Mac's disk usually does too.
-- [ ] Markdown escaping in `render`, for the title and the text:
+- [x] Names are unique within one export: ` (2)`, ` (3)`… The comparison ignores case, because a Mac's disk usually does too.
+- [x] Markdown escaping in `render`, for the title and the text:
   - a stretch starting with `#`, `-`, `+`, `>` or a number and a dot, such as "12. rocznica", which otherwise becomes a numbered list when timestamps are off;
   - `*`, `_`, `` ` ``, `[`, `]`, `<` and `\` anywhere.
   - Line breaks typed in a correction stay line breaks.
-- [ ] Plain text stays exactly as it is.
+- [x] Plain text stays exactly as it is.
 
 **Done when:** the new tests pass on Linux and the existing export tests pass unchanged.
 
@@ -79,11 +84,11 @@ Export goes first, because it is the only protection against losing transcripts.
 
 **Files:** new `App/Mowa/Persistence/LibraryExporter.swift`, new `App/Mowa/Support/ExportFolderDocument.swift`, `SettingsView.swift`, app tests.
 
-- [ ] `LibraryExporter`, a `@ModelActor`, reads the sessions off the main thread and returns file names with their contents, using T1 and `TranscriptDocument`.
+- [x] `LibraryExporter`, a `@ModelActor`, reads the sessions off the main thread and returns file names with their contents, using T1 and `TranscriptDocument`.
   - Skip sessions without text.
   - Include running and interrupted sessions with the text saved so far.
-- [ ] `ExportFolderDocument`, a `FileDocument` that writes a folder `Mowa 2026-12-18 14.03` with `.fileExporter`. The contents stay in memory, so no transcript copies are left in the app's temporary files.
-- [ ] Settings, new section "Kopia zapasowa":
+- [x] `ExportFolderDocument`, a `FileDocument` that writes a folder `Mowa 2026-12-18 14.03` with `.fileExporter`. The contents stay in memory, so no transcript copies are left in the app's temporary files.
+- [x] Settings, new section "Kopia zapasowa":
   - button "Eksportuj wszystkie sesje", disabled when there are none;
   - progress while preparing;
   - then "Wyeksportowano 42 sesje" (use `PolishFormat.plural`), or the error. Cancelling shows nothing.
@@ -101,9 +106,9 @@ Export goes first, because it is the only protection against losing transcripts.
 
 **Files:** new `App/Mowa/Support/TranscriptFile.swift`, `SessionDetailView.swift:148`.
 
-- [ ] `TranscriptFile: Transferable` with a `FileRepresentation` for `.md` and one for `.txt`, named by T1.
-- [ ] `ShareLink` uses it in place of the string. "Kopiuj" still copies text.
-- [ ] Build the text only when the user shares or copies. Today it is rebuilt with the menu.
+- [x] `TranscriptFile: Transferable` with a `FileRepresentation` for `.md` and one for `.txt`, named by T1.
+- [x] `ShareLink` uses it in place of the string. "Kopiuj" still copies text.
+- [x] Build the text only when the user shares or copies. Today it is rebuilt with the menu.
 
 **Done when:** sharing to Files saves `2026-12-12 14.03 Spotkanie.md`, and the `.txt` option saves a `.txt`.
 
@@ -113,10 +118,10 @@ Export goes first, because it is the only protection against losing transcripts.
 
 **Files:** new `SearchQuery.swift` in MowaCore, `SearchNormalizer.swift:34`, tests.
 
-- [ ] `SearchQuery(_ text:)` normalises the query **once** and keeps its words. Today every stretch normalises it again.
-- [ ] `matches(_ normalizedText:)`: every word occurs in this one text (C1). An empty query matches everything, as today.
-- [ ] `longestWord`, which T5 uses for the database filter.
-- [ ] `SearchNormalizer.matches` stays and uses `SearchQuery`, so the results don't change.
+- [x] `SearchQuery(_ text:)` normalises the query **once** and keeps its words. Today every stretch normalises it again.
+- [x] `matches(_ normalizedText:)`: every word occurs in this one text (C1). An empty query matches everything, as today.
+- [x] `longestWord`, which T5 uses for the database filter.
+- [x] `SearchNormalizer.matches` stays and uses `SearchQuery`, so the results don't change.
 
 **Tests:**
 - "zolw" finds "żółw", "Lodz" finds "Łódź";
@@ -136,16 +141,16 @@ This is the matching alone, without loading from the database. The list also run
 
 **Files:** new `App/Mowa/Persistence/LibrarySearch.swift`, `SessionListView.swift`, `CoreBridge.swift:16`, app tests.
 
-- [ ] `LibrarySearch`, a `@ModelActor`:
+- [x] `LibrarySearch`, a `@ModelActor`:
   - fetch only the stretches whose `normalizedText` contains the query's longest word, so the database does most of the filtering;
   - keep those that contain every word (`SearchQuery.matches`, C1), and add the sessions whose title does;
   - return session IDs, each with the excerpt of its first matching stretch, as today.
-- [ ] `SessionListView` keeps the results in state:
+- [x] `SessionListView` keeps the results in state:
   - 200 ms after typing stops, as the transcript search does; a new keystroke cancels the old search;
   - the old results stay until the new ones arrive, and "Brak wyników" appears only after a finished search;
   - search again when a session is added, deleted or corrected.
-- [ ] `SessionRow` gets its excerpt ready-made instead of sorting all stretches on each redraw.
-- [ ] Remove `CoreBridge.matches` once nothing uses it.
+- [x] `SessionRow` gets its excerpt ready-made instead of sorting all stretches on each redraw.
+- [x] Remove `CoreBridge.matches` once nothing uses it.
 
 **Tests (app), on a store on disk, because an in-memory one hides the loading cost:**
 - 100 seeded sessions × 300 stretches: a common word and a missing word, each under 300 ms (median of 5);
@@ -158,10 +163,10 @@ This is the matching alone, without loading from the database. The list also run
 
 **Files:** `SessionController.swift`, new `App/Mowa/Persistence/LibraryEditor.swift`, both session views, app tests.
 
-- [ ] `SessionController.isBusy(_ id:)`: true while the session is recording, stopping or being recovered. For a busy session, disable rename, correct and delete in both views, with the hint "Dostępne po zakończeniu sesji". Today only delete is blocked, and not during recovery.
-- [ ] `LibraryEditor`: one place to rename, correct and delete. It replaces the four `try? context.save()` calls in the views. On an error it rolls back and the view shows the message.
-- [ ] Deleting an interrupted session also deletes its leftover audio (`AudioBufferStore.removeSession`, through the controller, which owns the buffer). Today the audio stays until the next launch (NFR-7).
-- [ ] Correcting one of the first stretches refreshes the title, unless the user set it.
+- [x] `SessionController.isBusy(_ id:)`: true while the session is recording, stopping or being recovered. For a busy session, disable rename, correct and delete in both views, with the hint "Dostępne po zakończeniu sesji". Today only delete is blocked, and not during recovery.
+- [x] `LibraryEditor`: one place to rename, correct and delete. It replaces the four `try? context.save()` calls in the views. On an error it rolls back and the view shows the message.
+- [x] Deleting an interrupted session also deletes its leftover audio (`AudioBufferStore.removeSession`, through the controller, which owns the buffer). Today the audio stays until the next launch (NFR-7).
+- [x] Correcting one of the first stretches refreshes the title, unless the user set it.
 
 **Tests (app):**
 - a correction keeps `originalText` and updates the word count, search text and automatic title, but not a title set by the user;
