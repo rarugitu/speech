@@ -58,23 +58,26 @@ struct PolishFormatTests {
 
 @Suite("Battery log (NFR-3)")
 struct BatteryMeasurementTests {
-    @Test func percentPerHour() {
-        let entry = BatteryMeasurement(startedAt: .now, durationSeconds: 1800, startLevel: 0.80,
-                                       endLevel: 0.74, liveTextUsed: false, wasCharging: false)
-        #expect(abs((entry.percentPerHour ?? 0) - 12) < 0.01)
+    private func entry(minutes: Double, from start: Float, to end: Float, charging: Bool = false) -> BatteryMeasurement {
+        BatteryMeasurement(startedAt: .now, durationSeconds: minutes * 60, startLevel: start,
+                           endLevel: end, liveTextUsed: true, wasCharging: charging)
+    }
+
+    /// iOS rounds each reading to 5 %, so 10 points in an hour is anything from 5 to 15.
+    @Test func rateIsTheRangeThatFitsRoundedReadings() throws {
+        let hour = try #require(entry(minutes: 60, from: 0.75, to: 0.65).percentPerHourRange)
+        #expect(hour == 5...15)
+        // 2026-12-18: 80 % → 80 % while the status bar fell to 78 %.
+        let flat = try #require(entry(minutes: 27.6, from: 0.80, to: 0.80).percentPerHourRange)
+        #expect(flat.lowerBound == 0)
+        #expect(abs(flat.upperBound - 10.87) < 0.01)
+        // The level can't go above 100 %.
+        #expect(entry(minutes: 60, from: 1, to: 1).percentPerHourRange == 0...2.5)
     }
 
     @Test func shortOrChargingSessionsHaveNoRate() {
-        let short = BatteryMeasurement(startedAt: .now, durationSeconds: 120, startLevel: 0.8,
-                                       endLevel: 0.79, liveTextUsed: true, wasCharging: false)
-        // 2026-12-13: 9 min 35 s at 65 % → 65 % showed "0,0%/h". Under 30 min there's no rate.
-        let underHalfHour = BatteryMeasurement(startedAt: .now, durationSeconds: 575, startLevel: 0.65,
-                                               endLevel: 0.65, liveTextUsed: true, wasCharging: false)
-        let charging = BatteryMeasurement(startedAt: .now, durationSeconds: 3600, startLevel: 0.5,
-                                          endLevel: 0.6, liveTextUsed: true, wasCharging: true)
-        #expect(short.percentPerHour == nil)
-        #expect(underHalfHour.percentPerHour == nil)
-        #expect(charging.percentPerHour == nil)
+        #expect(entry(minutes: 9.6, from: 0.65, to: 0.65).percentPerHourRange == nil)
+        #expect(entry(minutes: 60, from: 0.5, to: 0.6, charging: true).percentPerHourRange == nil)
     }
 }
 

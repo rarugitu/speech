@@ -83,6 +83,20 @@ targets:
               exit 1
             fi
           fi
+    postBuildScripts:
+      # Shown as "Wersja" in Settings (AppVersion.swift). "+" = uncommitted changes.
+      # Declared as an output so the app is signed after the file is written.
+      - name: Record git commit
+        basedOnDependencyAnalysis: false
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/build-commit.txt
+        script: |
+          COMMIT="$(git -C "$SRCROOT" rev-parse --short=7 HEAD 2>/dev/null || true)"
+          if [ -n "$COMMIT" ] && ! git -C "$SRCROOT" diff --quiet HEAD -- 2>/dev/null; then
+            COMMIT="${COMMIT}+"
+          fi
+          mkdir -p "$(dirname "$SCRIPT_OUTPUT_FILE_0")"
+          echo "$COMMIT" > "$SCRIPT_OUTPUT_FILE_0"
 
   MowaTests:
     type: bundle.unit-test

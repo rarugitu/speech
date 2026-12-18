@@ -48,6 +48,10 @@ struct SettingsView: View {
                 metricsSection
                 memorySection
                 batterySection
+                Section {
+                    LabeledContent("Wersja", value: AppVersion.text)
+                        .textSelection(.enabled)
+                }
             }
             .navigationTitle("Ustawienia")
             .navigationBarTitleDisplayMode(.inline)
@@ -186,7 +190,7 @@ struct SettingsView: View {
                         Text(percentText(entry))
                             .foregroundStyle(isOverTarget(entry) ? .orange : .primary)
                     }
-                    Text("\(PolishFormat.duration(entry.durationSeconds)) · \(Int((entry.startLevel * 100).rounded()))% → \(Int((entry.endLevel * 100).rounded()))% · \(entry.liveTextUsed ? "z tekstem na żywo" : "bez tekstu na żywo")")
+                    Text("\(PolishFormat.duration(entry.durationSeconds)) · ok. \(Int((entry.startLevel * 100).rounded()))% → \(Int((entry.endLevel * 100).rounded()))% · \(entry.liveTextUsed ? "z tekstem na żywo" : "bez tekstu na żywo")")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -194,7 +198,7 @@ struct SettingsView: View {
         } header: {
             Text("Bateria")
         } footer: {
-            Text("Cele (NFR-3): do 15% na godzinę przy zablokowanym ekranie, do 25% na godzinę z włączonym ekranem i tekstem na żywo. Wynik w %/h od 30 minut nagrania (krótsze: „za krótka”); sesje podczas ładowania są pomijane.")
+            Text("Cele (NFR-3): do 15% na godzinę przy zablokowanym ekranie, do 25% na godzinę z włączonym ekranem i tekstem na żywo. iOS podaje aplikacjom poziom baterii zaokrąglony do 5%, więc może się różnić od paska stanu, a wynik jest zakresem: im dłuższa sesja, tym węższy. Pomarańczowy: zużycie może przekraczać cel. Wynik od 20 minut nagrania (krótsze: „za krótka”), bez sesji podczas ładowania.")
         }
         .task(id: controller.isSessionActive) {
             battery = BatteryLog.load()
@@ -203,13 +207,15 @@ struct SettingsView: View {
 
     private func percentText(_ entry: BatteryMeasurement) -> String {
         if entry.wasCharging { return "ładowanie" }
-        guard let perHour = entry.percentPerHour else { return "za krótka" }
-        return PolishFormat.number(perHour, fractionDigits: 1) + "%/h"
+        guard let range = entry.percentPerHourRange else { return "za krótka" }
+        return PolishFormat.number(range.lowerBound, fractionDigits: 0) + "–"
+            + PolishFormat.number(range.upperBound, fractionDigits: 0) + "%/h"
     }
 
+    /// True when the use may be over the target: the top of the range is.
     private func isOverTarget(_ entry: BatteryMeasurement) -> Bool {
-        guard let perHour = entry.percentPerHour else { return false }
-        return perHour > (entry.liveTextUsed ? 25 : 15)
+        guard let range = entry.percentPerHourRange else { return false }
+        return range.upperBound > (entry.liveTextUsed ? 25 : 15)
     }
 
     private var engineStateText: String {
@@ -308,17 +314,10 @@ private struct MemoryChart: View {
 
 /// Licences and attribution for every bundled model (FR-61, R9).
 struct AboutView: View {
-    private var version: String {
-        let info = Bundle.main.infoDictionary
-        let short = info?["CFBundleShortVersionString"] as? String ?? "?"
-        let build = info?["CFBundleVersion"] as? String ?? "?"
-        return "\(short) (\(build))"
-    }
-
     var body: some View {
         List {
             Section {
-                LabeledContent("Wersja", value: version)
+                LabeledContent("Wersja", value: AppVersion.text)
                 Text("Mowa zamienia mowę na tekst w całości na tym iPhonie, bez internetu. Dźwięk jest przechowywany tylko do chwili zamiany na tekst, a potem usuwany.")
                     .font(.footnote)
             }

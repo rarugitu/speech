@@ -8,23 +8,32 @@ struct BatteryMeasurement: Codable, Identifiable, Equatable {
     var id = UUID()
     var startedAt: Date
     var durationSeconds: Double
-    /// 0...1, as reported by UIDevice.
+    /// 0...1, as reported by UIDevice: rounded to 5 % (see `levelErrorPoints`).
     var startLevel: Float
     var endLevel: Float
     /// True if live grey words were on at any time during the session.
     var liveTextUsed: Bool
     var wasCharging: Bool
 
-    /// Sessions shorter than this show "za krótka" instead of a rate. iOS reports the
-    /// level in whole percent, so 10 minutes at ~7 %/h moves it by 0–2 points and could
-    /// read as "0,0%/h" (seen on 2026-12-13 for a 9-minute session).
-    static let minimumSecondsForRate: Double = 1800
+    /// Since iOS 17, apps get the level rounded to the nearest 5 %, while the status bar
+    /// shows the exact one (2026-12-18: 80 % here, 78 % in the status bar). Each reading
+    /// can be off by this many points either way, and the app can't get a finer one.
+    static let levelErrorPoints = 2.5
 
-    /// Battery percentage points used per hour; nil for sessions too short to say.
-    var percentPerHour: Double? {
+    /// Sessions shorter than this show "za krótka" instead of a rate. At 20 minutes an
+    /// unchanged reading means at most 15 %/h, the stricter NFR-3 target.
+    static let minimumSecondsForRate: Double = 1200
+
+    /// The lowest and highest use per hour, in percentage points, that fit the two rounded
+    /// readings; nil for sessions too short to say, or on the charger.
+    var percentPerHourRange: ClosedRange<Double>? {
         guard durationSeconds >= Self.minimumSecondsForRate, !wasCharging else { return nil }
-        let used = Double(startLevel - endLevel) * 100
-        return used / (durationSeconds / 3600)
+        let start = (Double(startLevel) * 100).rounded()
+        let end = (Double(endLevel) * 100).rounded()
+        let hours = durationSeconds / 3600
+        let least = max(0, start - end - 2 * Self.levelErrorPoints)
+        let most = min(100, start + Self.levelErrorPoints) - max(0, end - Self.levelErrorPoints)
+        return least / hours ... max(least, most) / hours
     }
 }
 

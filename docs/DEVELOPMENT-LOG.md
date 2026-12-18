@@ -5,7 +5,7 @@ project up again. The requirements and decisions themselves live in
 [prd/PRD-hello.md](../prd/PRD-hello.md) (v0.4). This file explains how we got here and
 what you need to know to keep going.
 
-Last updated: 2026-12-17.
+Last updated: 2026-12-18.
 
 ## 1. Status at a glance
 
@@ -15,7 +15,7 @@ Last updated: 2026-12-17.
 | Repo | `github.com/rarugitu/speech` (public, Apache-2.0). `main` = everything (M1 squash-merged 2026-12-12); `prd` = working branch for the next changes. |
 | Core logic (`Packages/MowaCore`) | Done for M1, plus M2 drafts, search and the memory timeline. 48 tests pass (Linux, Swift 6.0.3). |
 | Engine (`Packages/MowaEngine`) | Written for M1. Compiles in Xcode. Not yet tested on the phone. |
-| iOS app (`App/`) | M1 screens plus the cheap parts of M3. **Builds in Xcode**. M2 (live words, option A), icon and search **build OK in Xcode** (2026-12-12). One-hour sessions measured on the phone (§7d–§7f): NFR-1 and NFR-3 (screen on and locked) met; memory flat for an hour (NFR-5); a locked hour ran without iOS ending the app (R2, R13). |
+| iOS app (`App/`) | M1 screens plus the cheap parts of M3. **Builds in Xcode**. M2 (live words, option A), icon and search **build OK in Xcode** (2026-12-12). One-hour sessions measured on the phone (§7d–§7f), plus 28 minutes of slow speech with the screen on (§7h): NFR-1 and NFR-3 (screen on and locked) met; memory flat for an hour (NFR-5); a locked hour ran without iOS ending the app (R2, R13). |
 | Models | Downloaded into `Models/` (not in git), pinned and checksummed in `models.lock`. |
 | Signing | Free **Personal Team** (Xcode required a team). Installs expire after 7 days. |
 | First run on the iPhone | **Works end to end.** Models load (~11 s on first launch only, fast after that), and text appears after each pause. |
@@ -337,7 +337,7 @@ Screenshots of Diagnostyka after a 60-minute session with the build from §7d: l
 - This changes only what is measured, not when text appears. Text for a 14 s cut still appears ~0.3 s after the cut, while the speaker goes on talking and the grey draft covers it.
 
 **Other checks:**
-- Battery 10.0 %/h is within the 25 %/h placeholder. With 1 % steps, ±1 point over an hour is ±1 %/h, so 7.4 and 10.0 %/h agree reasonably.
+- Battery 10.0 %/h is within the 25 %/h placeholder. *Corrected in §7h:* iOS rounds the level to 5 %, so this is 5–15 %/h and the 7.4 %/h of §7d is 4–11 %/h. Both are still within the target.
 - The "< 0,01 s" timing and the battery rule (rate only from 30 minutes) work as intended.
 
 **Next measurement:**
@@ -363,7 +363,7 @@ Screenshots of Diagnostyka after a 67-minute session on a fresh install of `e323
 | Memory | 51 MB at the start, 668 MB at 5 minutes and at the end, peak 671 MB, **~20 drops to ~60 MB**, 669 MB after stopping | flat (NFR-5) | ✅, see below |
 
 **Battery and running locked:**
-- 4.4 %/h is well inside 15 %/h. With 1 % steps, ±1 point over 67 minutes is ±0.9 %/h, so the true rate is between about 3.5 and 5.3 %/h.
+- 4.4 %/h is well inside 15 %/h. *Corrected in §7h:* iOS rounds the level to 5 %, so the true rate is between 0 and 9 %/h. Still within the target.
 - R2 and R13: the session ran locked for the whole 67 minutes, and iOS didn't end the app while it held ~670 MB. Nothing was recovered on unlock, and 322 stretches of ~12.5 s cover the hour.
 
 **Final text:**
@@ -402,6 +402,37 @@ The rest of the change:
 1. **30 minutes with the screen on, live text on, natural pauses** (dictation). This is the worst case for final text, because the live drafts share the speech model with the final passes.
 2. Optional: a 3-hour session for NFR-5, and the remaining M0 checks (camera and a phone call during a locked session, R13/R14).
 
+## 7g. Version at the bottom of Settings (2026-12-18)
+
+Screenshots sent after `d23fa48` turned out to come from the previous build, and nothing on screen said so. The last row in Settings is now **Wersja**, for example `0.1.0 (1) · d23fa48`. "O aplikacji" shows the same text.
+- A `+` after the commit means the build had uncommitted changes to tracked files.
+- The "Record git commit" build script in `project.yml` writes the commit to `build-commit.txt` in the app on every build. Without git, only the version is shown.
+- **New file** `App/Mowa/Support/AppVersion.swift` and a new build script: run `xcodegen generate` before building.
+
+## 7h. Screen on with pauses: all targets met; battery shown as a range (2026-12-18)
+
+A session of 27 min 37 s with live text on and "Nie wygaszaj ekranu" on. The speech was a recording played from another device.
+
+| Metric | Result | Target | |
+|---|---|---|---|
+| Live text, median / p90 | 0.15 s / **0.20 s** | ≤ 1.0 s (NFR-1) | ✅ |
+| Final text, median / p90 | 0.72 s / **0.77 s**, from 101 stretches that ended at a pause | ≤ 2.0 s (NFR-1) | ✅ |
+| Final stretches | 166: 101 ended by a pause, 64 cut at 14 s, 1 closed at stop | | |
+| Recognizer speed | 63× real time | | |
+| Live refreshes | 1866 (11 skipped) | | |
+| Memory | 66 MB at the start, 713 MB at 5 minutes, 703 MB at the end, peak 714 MB; growth −6 MB, **+1 MB/h**, 0 drops | flat (NFR-5) | ✅ |
+| Battery | reading 80 % → 80 %: **0–11 %/h** | ≤ 25 %/h screen on (NFR-3) | ✅ |
+| Model load | 10.17 s speech, 0.06 s voice detector (after installing a new build) | NFR-9 counts after the first launch | – |
+
+- This was the worst case for final text, because the live drafts share the speech model. It is as fast as with live text off (0.80 s in §7f).
+- No memory drops with the screen on, so they do go with the locked screen.
+
+**Battery reading.** The app said 80 % at the end while the status bar said 78 %, then 77 %.
+- Since iOS 17, `UIDevice.batteryLevel` is rounded to the nearest 5 % ([Apple forums](https://developer.apple.com/forums/thread/732903)). Every level in our log is a multiple of 5. There is no public way to read the exact level.
+- Each reading can be off by 2.5 points, so a session's use by up to 5. The single figures so far (7.4, 10.0, 4.4 %/h) were more precise than the data allows. As ranges they are 4–11, 5–15 and 0–9 %/h, all within the targets.
+- The app now shows that range, and "ok." before the levels. Orange means the top of the range is over the target. The shortest session with a result is 20 minutes (was 30).
+- Saved sessions are shown the new way too; the stored data hasn't changed.
+
 ## 8. CI
 
 `.github/workflows/ci.yml`:
@@ -429,7 +460,7 @@ The rest of the change:
    - VAD threshold tuning (0.5 vs FluidAudio's 0.85);
    - live-words options A and B (D8).
 3. Check CI and fix whatever its first run reports.
-4. M2 option A is measured (§7a, §7d): NFR-1 met, screen-on battery 7.4 %/h. Memory is flat over an hour (§7e). A locked hour used 4.4 %/h (§7f). Still to do: a screen-on session with natural pauses for the corrected final-text latency, and optionally 3 hours for NFR-5. Then the rest of M3 (export all, FR-47) and M4 (vocabulary, Live Activity).
+4. M2 option A is measured (§7a, §7d): NFR-1 met, screen-on battery 7.4 %/h. Memory is flat over an hour (§7e). A locked hour used 4.4 %/h (§7f). Screen on with live text and pauses: final text p90 0.77 s (§7h). Optional: 3 hours for NFR-5. Then the rest of M3 (export all, FR-47) and M4 (vocabulary, Live Activity).
 
 Known rough edges to watch for:
 - The `.record` audio category silences music from other apps while recording.
