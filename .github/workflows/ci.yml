@@ -2,9 +2,11 @@ name: CI
 
 on:
   push:
+    branches: [main]
     paths-ignore: ['docs/**', 'prd/**', '**.md']
+  # No paths-ignore here: main's ruleset requires the `ci` check, so a docs-only
+  # PR without a run could never merge.
   pull_request:
-    paths-ignore: ['docs/**', 'prd/**', '**.md']
   # Manual run (Actions tab → CI → Run workflow) runs every job, iOS build included.
   workflow_dispatch:
 
@@ -31,6 +33,22 @@ jobs:
       # (setup-swift doesn't support ubuntu-latest = 26.04 yet).
       - name: swift test (swift:6.0 container)
         run: docker run --rm -v "$PWD:/repo" -w /repo/Packages/MowaCore swift:6.0 swift test
+
+  # The check that main's ruleset requires, by this exact name. It needs always():
+  # without it, failed core tests would skip this job, and GitHub counts a skipped
+  # check as passed. ios-build is left out because it doesn't run on PRs.
+  ci:
+    name: ci
+    needs: [core-tests]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Core tests must have passed
+        env:
+          CORE_TESTS: ${{ needs.core-tests.result }}
+        run: |
+          echo "core-tests: $CORE_TESTS"
+          [ "$CORE_TESTS" = "success" ]
 
   ios-build:
     name: iOS build and app tests (simulator)
