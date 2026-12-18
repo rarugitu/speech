@@ -79,7 +79,7 @@ Priorities: **P0** must be in the first usable version, **P1** should follow soo
 - **FR-4 (P0)** The session keeps running when the screen locks or the app goes to the background.
 - **FR-5 (P0)** Interruptions: during a phone call, Siri or an alarm, the session pauses, then resumes on its own afterwards. Connecting or disconnecting AirPods or another microphone doesn't end the session.
 - **FR-6 (P0)** A session can run for at least 3 hours without a break. Memory use stays flat apart from the text itself.
-- **FR-7 (P1)** A Lock Screen and Dynamic Island Live Activity shows the elapsed time and has a stop button.
+- **FR-7 (P1)** A Lock Screen and Dynamic Island Live Activity shows the elapsed time and has buttons to pause, resume and stop. They work without unlocking where iOS allows it; if iOS won't restart the microphone while locked, resuming opens the app. Transcript text is never shown there (owner, 2026-12-18).
 - **FR-8 (P1)** The transcript scrolls automatically. After the user scrolls back, a "jump to live" button appears.
 - **FR-9 (P0)** If transcription falls behind (the phone is hot, or only the CPU can be used while locked), the audio waits in the buffer and none of it is dropped. The screen shows that the text is catching up.
 
@@ -89,7 +89,7 @@ Priorities: **P0** must be in the first usable version, **P1** should follow soo
 
 ### 6.3 Vocabulary
 
-- **FR-30 (P1)** A custom word list (names, jargon, optional misspelled variants) is applied to confirmed text. FluidAudio supports this for Parakeet TDT models such as Ultra, but not in streaming mode. Its keyword model (Parakeet CTC 110M) is English-only. The main use is English names and terms inside Polish speech, which is untested (R4). Polish terms probably won't be boosted.
+- **FR-30 (P1)** A custom word list (names, jargon, optional misspelled variants) is applied to confirmed text. FluidAudio supports this for Parakeet TDT models such as Ultra, but not in streaming mode. Its keyword model (Parakeet CTC 110M) is English-only. The main use is English names and terms inside Polish speech, which is untested (R4). Polish terms can't be boosted: the keyword model has no Polish letters. A text rule covers them: it corrects words that match a term or one of its listed variants. Polish endings are kept, and a word is left alone when the rule isn't sure. If the keyword model isn't good enough, the text rule ships alone (owner, 2026-12-18).
 
 ### 6.4 Library
 
@@ -100,14 +100,14 @@ Priorities: **P0** must be in the first usable version, **P1** should follow soo
 - **FR-44 (P0)** A session can be copied or shared as plain text or Markdown, with or without timestamps.
 - **FR-45 (P1)** The user can correct the text of any stretch, and corrections are kept. A session that is recording or being recovered can be read but not changed (owner, 2026-12-18).
 - **FR-46 (P0)** A session can be deleted, with a confirmation step.
-- **FR-47 (P1)** All sessions can be exported at once as Markdown files to the Files app, as a backup. With no sync, this is how a copy gets off the phone. The export is a folder with one file per session; timestamps follow the setting in FR-61 (owner, 2026-12-18).
+- **FR-47 (P1)** All sessions can be exported at once as Markdown files to the Files app, as a backup. With no sync, this is how a copy gets off the phone. The export is a folder with one file per session; timestamps follow the setting in FR-61 (owner, 2026-12-18). From M4 the folder also holds the custom word list as a text file.
 - **FR-48 (P2)** Tags or folders, and favourites.
 
 ### 6.5 Setup and settings
 
 - **FR-60 (P0)** On first launch the app asks for microphone permission with a short explanation, then prepares the models once (Neural Engine compilation, a few seconds) while showing progress.
 - **FR-61 (P0)** Settings cover showing timestamps, an option to keep the screen on during sessions, and an About page with model licences and attribution.
-- **FR-62 (P1)** The custom vocabulary editor (FR-30).
+- **FR-62 (P1)** The custom vocabulary editor (FR-30). A list can be pasted in as text, which is how a backup is restored. Changes apply from the next session (owner, 2026-12-18).
 
 ## 7. Non-functional requirements
 
@@ -185,7 +185,7 @@ M0 measures the draft-pass options on the owner's iPhone:
   The models are too big for git. A script fetches them on the Mac at build time and checks their checksums.
 - **Compute:** the Neural Engine and CPU only, never the GPU, because iOS blocks GPU work from apps in the background. FluidAudio states that its Neural Engine models, Ultra included, support background transcription on iOS. M0 still tests this (R2).
 - **Audio:** AVAudioEngine with an AVAudioSession set up for recording. The background mode `audio` keeps the session alive while the phone is locked. Microphone processing (e.g. voice processing on or off) is tuned in M1. The audio buffer is a set of short files in Application Support, excluded from backup, each deleted once its stretch is saved (D4).
-- **Storage:** SwiftData with the models Session, Segment and VocabularyTerm. Each Segment also stores a normalised copy of its text for search (lower case, accents removed, ł→l; FR-43). Switch to SQLite full-text search only if that gets slow.
+- **Storage:** SwiftData with the models Session and Segment. The custom vocabulary is a JSON file of its own, so that it needs no database change (owner, 2026-12-18). Each Segment also stores a normalised copy of its text for search (lower case, accents removed, ł→l; FR-43). Switch to SQLite full-text search only if that gets slow.
 - **Licence and repo:** the app's own code is Apache-2.0 (`LICENSE`). The repo is public, so model files, test recordings and transcripts are never committed (`.gitignore`). Model licences are listed on the About page (FR-61, R9).
 - **Testability:** the audio source is swappable (microphone or file). That way the whole pipeline runs on recorded test files in the simulator, in CI and on the device.
 - **Build and CI:** Xcode on the owner's Mac. The repo is github.com/rarugitu/speech. CI runs on GitHub Actions macOS runners (build and unit tests on the simulator). The app reaches the phone by installing from Xcode (D3). This Linux sandbox can't build iOS apps. Checks that need the real phone (speed, battery, locked screen, microphone) are done by the owner at each milestone's end.
@@ -246,7 +246,7 @@ Accent-insensitive search (with the ł rule), copy and share, Markdown and plain
 The custom vocabulary editor, settings, the About page with licences, and the Live Activity.
 
 **Exit:**
-- *(device)* Vocabulary terms are fixed in at least 80% of their occurrences in the test set, with no new errors (provisional). This covers English terms, including inside Polish speech, plus Polish terms only if M0 showed they work.
+- *(device)* Vocabulary terms are fixed in at least 80% of their occurrences in the test set, with no new errors (provisional). This covers English terms, including inside Polish speech, and Polish terms that the text rule can correct. The 80% counts the occurrences that are wrong without the list (owner, 2026-12-18).
 
 (In v0.3, M4 was speaker labels and this was M5.)
 

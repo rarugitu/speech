@@ -489,7 +489,9 @@ Tasks T1–T6 of [M3-TASKS.md](M3-TASKS.md), merged as `9526976` (PR #3). **New 
 3. Check CI and fix whatever its first run reports.
 4. M2 option A is measured (§7a, §7d): NFR-1 met, screen-on battery 7.4 %/h. Memory is flat over an hour (§7e). A locked hour used 4.4 %/h (§7f). Screen on with live text and pauses: final text p90 0.77 s (§7h). Optional: 3 hours for NFR-5. Then M4 (vocabulary, Live Activity).
 5. ~~M3, the rest of the library~~ (done 2026-12-18, §7i; the app tests still have to run once): coding tasks T1–T7 are in [M3-TASKS.md](M3-TASKS.md) (2026-12-18). Export first (FR-47), then search speed, then safe edits. Owner's decisions (2026-12-18, also in the PRD): a search for several words needs them all in one stretch or all in the title, as today; export all makes a folder of `.md` files; its timestamps follow the setting; no renaming or correcting while a session is recording or being recovered.
-6. **Next: M4** (PRD §10): coding tasks T1–T9 are in [M4-TASKS.md](M4-TASKS.md) (2026-12-18), with six proposed decisions for the owner to confirm. T1 (owner, on the Mac), T2, T7 and T8 can start now.
+6. **Next: M4** (PRD §10): coding tasks T1–T9 are in [M4-TASKS.md](M4-TASKS.md) (2026-12-18). T1 (owner, on the Mac), T2, T7 and T8 can start now.
+   - Owner's decisions (2026-12-18, also in the PRD): the text rule ships alone if the keyword model does badly; Polish endings are kept; the list is a file, not in the database; only saved text is corrected; the 80% counts terms that are wrong without the list; the list is part of the export; the Lock Screen gets "Pauza", "Wznów" and "Zakończ".
+   - Not certain until tried on the phone (T7): Live Activities with a free team, buttons on a locked phone, and restarting the microphone while locked (R14).
    - Found while preparing it, from FluidAudio's source: the keyword model has no Polish letters, so it can't boost Polish names (R4). A text rule in MowaCore covers those and keeps Polish endings; the keyword model only proposes English terms.
    - The test set M4's exit criterion needs doesn't exist yet. T1 records it.
 

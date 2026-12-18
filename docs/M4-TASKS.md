@@ -3,7 +3,7 @@
 Prepared 2026-12-18 from the code at `d992510`. Requirements: [PRD](../prd/PRD-hello.md) §6.3, FR-7, FR-61, FR-62, NFR-11 and §10 (M4).
 History and setup: [DEVELOPMENT-LOG.md](DEVELOPMENT-LOG.md).
 
-**Status: not started.** The decisions in §3 are proposals until the owner confirms them.
+**Status: not started.** The owner has made all the decisions (§3).
 
 ## 1. What is left
 
@@ -11,7 +11,7 @@ History and setup: [DEVELOPMENT-LOG.md](DEVELOPMENT-LOG.md).
 |---|---|---|---|
 | Custom vocabulary (FR-30) | Nothing | Correcting names and terms in saved text | T2, T4, T5 |
 | Vocabulary editor (FR-62) | Nothing | All of it | T3 |
-| Live Activity (FR-7) | Nothing | Elapsed time and a stop button on the Lock Screen and in the Dynamic Island | T7 |
+| Live Activity (FR-7) | Nothing | Elapsed time and buttons to pause, resume and stop, on the Lock Screen and in the Dynamic Island | T7 |
 | Settings, About (FR-61) | Done | Only the credit for the new model | T5 |
 | Accessibility (NFR-11, P1, in no milestone so far) | Most controls have labels | Large text sizes, a few VoiceOver gaps | T8 |
 
@@ -31,16 +31,20 @@ Read from FluidAudio 0.17.7's source and the files of Parakeet CTC 110M (revisio
 
 So the vocabulary has two steps: a text rule in MowaCore, which also works for Polish names, and the keyword model, which only proposes English terms. The text rule has the last word.
 
-## 3. Decisions (proposed, owner to confirm)
+## 3. Decisions (owner, 2026-12-18)
 
-| # | Question | Proposal |
+| # | Question | Decision |
 |---|---|---|
 | V1 | What if the keyword model does badly in T1? | Ship the text rule alone (T2–T4) and skip T5. It fixes what matches a listed term or variant, Polish names included. |
 | V2 | What about Polish endings? | Keep them: "kubernetisie" → "Kubernetesie". When unsure, leave what Parakeet wrote. |
-| V3 | Where is the list stored? | In a JSON file, not in the database as PRD §9 says. There is no migration yet, so a failed schema change would lock the owner out of the transcripts. |
+| V3 | Where is the list stored? | In its own JSON file, not in the database. There is no migration yet, so a failed schema change would lock the owner out of the transcripts. |
 | V4 | Which text is corrected? | Saved text only, not the grey words. A session keeps the list it started with. |
-| V5 | What does the Lock Screen show? | Time and state, never the transcript. "Zakończ" works with one tap, without unlocking. |
+| V5 | How does "Zakończ" work on the Lock Screen? | One tap, without unlocking, **if iOS allows it** (T7 checks). The Lock Screen shows time and state, never the transcript. |
 | V6 | What does "80%" mean? | Of the occurrences that are wrong without the list, at least 80% are right with it. |
+| V7 | Is the list backed up? | Yes. "Eksportuj wszystkie sesje" adds `Słownik.txt`, which can be pasted back into the app. |
+| V8 | Are there other buttons on the Lock Screen? | Yes, "Pauza" and "Wznów". If iOS won't restart the microphone while the phone is locked, "Wznów" opens the app. |
+
+Also recorded in the PRD (FR-7, FR-30, FR-47, FR-62, §9, §10).
 
 ## 4. Rules for every task
 
@@ -109,7 +113,8 @@ public struct VocabularyCorrector: Sendable {
 }
 ```
 
-- [ ] Checks for the editor, each with its own error case: empty term, term under 3 characters (FluidAudio skips those), the same term or variant twice (ignoring case), more than 100 terms (FluidAudio gets stricter above that).
+- [ ] Checks for the editor, each with its own error case: empty term, term under 3 characters (FluidAudio skips those), the same term or variant twice (ignoring case), a comma, colon or line break in a term or variant, more than 100 terms (FluidAudio gets stricter above that).
+- [ ] The list as text and back, for the backup (V7): one term per line, variants after a colon, separated by commas: `Kubernetes: kuber netis, kubernetis`. Reading skips empty lines and lines starting with `#`, and reports lines that fail a check instead of dropping them silently.
 - [ ] `VocabularyEntry.canBeHeard`: true if the term has only a–z, spaces, `'` and `.`. Only those go to the keyword model.
 - [ ] `correct` looks at whole words, and at runs of words for terms and variants of several words. Text outside a replaced word, punctuation included, stays byte for byte the same.
 - [ ] For each word or run, in this order:
@@ -144,21 +149,23 @@ public struct VocabularyCorrector: Sendable {
 | Kubektl | kubectl | yes | Kubectl |
 | kłódka | Claude (klod) | no | unchanged |
 
-Also: "Mam kubernetis, i git haba." keeps its comma and full stop. 100 terms on a 14 s stretch (about 40 words) take under 10 ms.
+Also: a list written as text and read back is the same. "Mam kubernetis, i git haba." keeps its comma and full stop. 100 terms on a 14 s stretch (about 40 words) take under 10 ms.
 
 **Done when:** the new tests pass on Linux and the existing ones still do.
 
 ### T3. App: storage and editor (FR-62)
 
-**Files:** new `App/Mowa/Persistence/VocabularyStore.swift`, new `App/Mowa/Views/VocabularyView.swift`, `SettingsView.swift`, `MowaApp.swift`, app tests.
+**Files:** new `App/Mowa/Persistence/VocabularyStore.swift`, new `App/Mowa/Views/VocabularyView.swift`, `LibraryExporter.swift`, `SettingsView.swift`, `MowaApp.swift`, app tests.
 
 - [ ] `VocabularyStore` (`@MainActor @Observable`): loads and saves `Vocabulary` as `Application Support/Vocabulary/vocabulary.json`. Atomic write, data protection "until first unlock", like `PersistenceStack.storeDirectory()`.
 - [ ] A file that can't be read is renamed to `vocabulary-uszkodzony.json` and the editor says so. The app starts with an empty list and never crashes. A failed save keeps the edit on screen and shows the error.
 - [ ] Settings → "Transkrypcja" → "Słownik", with the number of terms ("3 hasła", use `PolishFormat.plural`).
 - [ ] `VocabularyView`: list in alphabetical order, add, edit, delete by swipe. A term has "Hasło" and "Błędne warianty", one per line. The checks from T2 show next to the field, and "Zapisz" is off while there is an error.
+- [ ] "Wklej listę": adds the terms from pasted text (the format from T2). A term already in the list gets the new variants. Lines that can't be read are shown.
+- [ ] Export (V7): `Słownik.txt` in the folder of "Eksportuj wszystkie sesje", if the list isn't empty. Today `SettingsView` counts the files for "Wyeksportowano 42 sesje" and turns the button off without sessions: the list must not count as a session, and a list alone can be exported.
 - [ ] Footer: what the list does, that it applies from the next session, and that deleting the app deletes it.
 
-**Tests (app):** save and load; a damaged file is kept and the list is empty; a failed save leaves the old file.
+**Tests (app):** save and load; a damaged file is kept and the list is empty; a failed save leaves the old file; the export contains the list and the session count is right.
 
 **Done when:** terms added in the editor are still there after the app restarts.
 
@@ -219,22 +226,31 @@ Only if T1 passed. **Files:** `fetch-models.sh`, `models.lock`, `ModelCatalog.sw
 
 ### T7. Live Activity (FR-7)
 
-**Files:** `project.yml`, new `App/Shared/SessionActivity.swift` (attributes and stop intent, in both targets), new `App/MowaWidgets/`, new `App/Mowa/Session/SessionActivityController.swift`, `SessionController.swift`, `MowaApp.swift`, app tests.
+**Files:** `project.yml`, new `App/Shared/SessionActivity.swift` (attributes and intents, in both targets), new `App/MowaWidgets/`, new `App/Mowa/Session/SessionActivityController.swift`, `SessionController.swift`, `MowaApp.swift`, app tests.
 
-**Check first in Xcode, before writing the rest:** that an app with an empty widget extension signs and installs with the free Personal Team. The extension needs its own App ID, and we found no official word on Live Activities with a free team. If it doesn't work, stop and tell the owner.
+**Check first on the phone, with a small trial version.** Apple's documentation doesn't settle these, so the agent builds the trial and the owner runs it:
+
+| Check | Why it is uncertain | If it fails |
+|---|---|---|
+| An app with a widget extension installs with the free Personal Team | The extension needs its own App ID. We found no official word on Live Activities with a free team. | Stop and tell the owner |
+| The buttons work while the phone is locked | An intent can allow it (`alwaysAllowed`), but [Apple's widget guide](https://developer.apple.com/documentation/widgetkit/adding-interactivity-to-widgets-and-live-activities) says buttons on a locked device do nothing until it is unlocked | Accept Face ID first (V5) |
+| "Wznów" restarts the microphone while locked, after 1 and after 10 minutes of pause | iOS normally refuses to start recording from the background ([forum](https://developer.apple.com/forums/thread/815725)). `pause()` also closes the audio session today, so iOS may suspend the app. | "Wznów" opens the app and resumes there (V8) |
+
+For the last check, try `AudioRecordingIntent` too. Don't keep the microphone on during a pause to get around the limit: the owner would see the orange dot while "paused".
 
 - [ ] `project.yml`: target `MowaWidgets` (app extension, `com.apple.widgetkit-extension`, bundle ID `com.rarugitu.mowa.widgets`, same version as the app, empty team), embedded in Mowa. `NSSupportsLiveActivities: true` in the app's Info.plist. No push, no App Group.
 - [ ] State: recording, paused, interrupted or finishing, plus the recorded seconds and, while recording, the date the timer counts from (now − recorded seconds). iOS then runs the clock itself: send an update only when the state changes, not every second.
-- [ ] Lock Screen and expanded Dynamic Island: state, time, "Zakończ". Compact: microphone and time. Interrupted: "Przerwane – otwórz Mowę" (R14). Never any transcript text (V5).
-- [ ] `StopSessionIntent: LiveActivityIntent`, which iOS runs in the app's process. It calls a handler that `MowaApp` sets, because the widget target can't see `SessionController`. Authentication policy "always allowed", hidden from Shortcuts.
+- [ ] Lock Screen and expanded Dynamic Island: state, time, "Pauza" or "Wznów", and "Zakończ". The height limit is 160 points. Compact: microphone and time. Interrupted: "Przerwane – otwórz Mowę" (R14). Never any transcript text (V5).
+- [ ] Three intents (pause, resume, stop) that adopt `LiveActivityIntent`, so iOS runs them in the app's process. They call a handler that `MowaApp` sets, because the widget target can't see `SessionController`. Authentication policy `alwaysAllowed`, hidden from Shortcuts.
+- [ ] `SessionController.resume()` only sets an error message today. It must also report the failure, so that the intent can open the app. The session then stays paused and loses nothing.
 - [ ] Start the activity in `startSession()`, while the app is in the foreground. Skip it silently when Live Activities are turned off. End it at once when the session ends, also after an error.
-- [ ] **Stopping with the screen locked is new.** Once the microphone closes, iOS may suspend the app before the last stretch is transcribed. Hold a `beginBackgroundTask` from the tap until the session is saved. If the time runs out, the audio stays in the buffer, so nothing is lost.
-- [ ] At launch, end activities left by a killed session. A tap on "Zakończ" with no session running just ends the activity.
+- [ ] **Stopping and pausing with the screen locked are new.** Once the microphone closes, iOS may suspend the app before the last stretch is transcribed. Hold a `beginBackgroundTask` from the tap until its text is saved. If the time runs out, the audio stays in the buffer, so nothing is lost.
+- [ ] At launch, end activities left by a killed session. A tap on a button with no session running just ends the activity.
 - [ ] Known limit for the log: iOS ends a Live Activity after 8 hours. The session goes on.
 
-**Tests (app):** the state and timer date for each `PipelineState`; the intent without a session does nothing to the library.
+**Tests (app):** the state and timer date for each `PipelineState`; the intents without a session do nothing to the library; a failed resume leaves the session paused.
 
-**Done when:** with the phone locked, the clock runs, "Zakończ" ends the session, and the whole text is in the library.
+**Done when:** the clock runs on the locked phone, the three buttons work as the checks above allow, and the whole text is in the library.
 
 ### T8. Accessibility (NFR-11)
 
@@ -251,8 +267,9 @@ Only if T1 passed. **Files:** `fetch-models.sh`, `models.lock`, `ModelCatalog.sw
 
 - [ ] Run `mowa-eval` on the test set: 80% and no new errors (V6).
 - [ ] 30 minutes of dictation with the list on: final text p90, memory after 5 minutes, battery. Compare with log §7h.
-- [ ] Lock Screen: start, lock, pause and resume, a phone call (R14), "Zakończ" while locked, then check that the text is complete.
+- [ ] Lock Screen: start, lock, "Pauza", "Wznów" after 1 and 10 minutes, a phone call (R14), "Zakończ", then check that the text is complete.
+- [ ] Export everything, then paste `Słownik.txt` back into an empty list.
 - [ ] Kill the app during a session: the Live Activity disappears at the next launch and the text is recovered.
 - [ ] Largest text size and VoiceOver on every screen, the Settings and "Słownik" screens included.
 - [ ] Everything in airplane mode (NFR-6).
-- [ ] Record the results in the log, update the PRD (FR-30, §9 storage, R4) and mark M4 done.
+- [ ] Record the results in the log, update R4 and R14 in the PRD and mark M4 done.
