@@ -20,6 +20,12 @@ final class SessionController {
     private(set) var status = PipelineStatus(state: .idle)
     private(set) var activeSessionID: UUID?
     private(set) var isStopping = false
+    /// The session the recorder writes to, from creating its record until its last save.
+    /// `activeSessionID` is set later and cleared earlier.
+    private var recordingSessionID: UUID?
+    /// Sessions whose leftover audio is being transcribed or waits for it, also while
+    /// the engines load. Each one leaves when its recovery ends, even if it failed.
+    private var awaitingRecovery: Set<UUID> = []
     /// Shown as a banner while an interrupted session is being completed (NFR-8).
     private(set) var recoveryMessage: String?
     var errorMessage: String?
@@ -61,17 +67,24 @@ final class SessionController {
     var isSessionActive: Bool { activeSessionID != nil }
     var isEngineReady: Bool { engineState == .ready }
 
-    @ObservationIgnored private let container: ModelContainer
+    /// True while the recorder or the recovery may write to the session, which then
+    /// can't be renamed, corrected or deleted (decision C4).
+    func isBusy(_ id: UUID) -> Bool {
+        id == recordingSessionID || awaitingRecovery.contains(id)
+    }
+
+    @ObservationIgnored let container: ModelContainer
     @ObservationIgnored private let sink: SwiftDataTranscriptSink
     @ObservationIgnored private let buffer: AudioBufferStore
     @ObservationIgnored private var pipeline: DictationPipeline?
     @ObservationIgnored private var statusTask: Task<Void, Never>?
     @ObservationIgnored private var didRunRecovery = false
 
-    init(container: ModelContainer) {
+    init(container: ModelContainer, buffer: AudioBufferStore = CoreBridge.makeAudioBuffer()) {
         self.container = container
         self.sink = SwiftDataTranscriptSink(modelContainer: container)
-        self.buffer = CoreBridge.makeAudioBuffer()
+        self.buffer = buffer
+        self.awaitingRecovery = Set((try? buffer.pendingSessionIDs()) ?? [])
         NotificationCenter.default.addObserver(
             forName: ProcessInfo.thermalStateDidChangeNotification,
             object: nil,
@@ -173,12 +186,16 @@ final class SessionController {
             return
         }
 
+        // Another start may have got here first while this one waited.
+        guard recordingSessionID == nil else { return }
         let context = container.mainContext
         let session = SessionRecord(startedAt: .now)
         context.insert(session)
         do {
             try context.save()
+            recordingSessionID = session.id
         } catch {
+            context.rollback()
             errorMessage = "Nie udało się utworzyć sesji: \(error.localizedDescription)"
             return
         }
@@ -213,6 +230,7 @@ final class SessionController {
         } catch {
             errorMessage = "Nie udało się rozpocząć nagrywania: \(error.localizedDescription)"
             await tearDown(sessionID: session.id, recordedSeconds: nil)
+            recordingSessionID = nil
         }
     }
 
@@ -234,7 +252,10 @@ final class SessionController {
     func stop() async {
         guard let pipeline, let id = activeSessionID, !isStopping else { return }
         isStopping = true
-        defer { isStopping = false }
+        defer {
+            isStopping = false
+            recordingSessionID = nil
+        }
         // The session's last memory sample is taken while it still runs. Once the
         // pipeline stops, the app gives the speech model's memory back (2026-12-17:
         // ~700 → 66 MB), and that isn't the session's memory; see captureFinalMetrics.
@@ -364,29 +385,37 @@ final class SessionController {
     /// Transcribes audio left behind by a session that was killed, then deletes
     /// it. Runs once per launch, after the engines are ready.
     func recoverInterruptedSessions() async {
-        guard !didRunRecovery, isEngineReady else { return }
+        guard !didRunRecovery else { return }
+        guard isEngineReady else {
+            // No recovery without the models: the sessions must not stay blocked.
+            awaitingRecovery = []
+            return
+        }
         didRunRecovery = true
 
         let pending: [UUID]
         do {
-            pending = try buffer.pendingSessionIDs().filter { $0 != activeSessionID }
+            pending = try buffer.pendingSessionIDs().filter { $0 != recordingSessionID }
         } catch {
+            awaitingRecovery = []
             errorMessage = "Nie udało się sprawdzić przerwanych sesji: \(error.localizedDescription)"
             return
         }
 
+        awaitingRecovery = Set(pending)
         if !pending.isEmpty {
             recoveryMessage = pending.count == 1
                 ? "Odzyskiwanie przerwanej sesji…"
                 : "Odzyskiwanie przerwanych sesji (\(pending.count))…"
         }
         for id in pending {
-            guard let session = fetchSession(id) else {
-                // Audio without a session record cannot be attached anywhere.
-                try? buffer.removeSession(id)
-                continue
-            }
+            defer { awaitingRecovery.remove(id) }
             do {
+                guard let session = try fetchSession(id) else {
+                    // Audio without a session record cannot be attached anywhere.
+                    try? buffer.removeSession(id)
+                    continue
+                }
                 let vad = try await EngineProvider.shared.makeVoiceActivityDetector()
                 let recognizer = try await EngineProvider.shared.recognizer()
                 try await DictationPipeline.recover(
@@ -406,16 +435,26 @@ final class SessionController {
         recoveryMessage = nil
 
         // Sessions killed with no audio left (everything was already confirmed).
-        let pendingSet = Set(pending)
-        for session in incompleteSessions() where session.id != activeSessionID && !pendingSet.contains(session.id) {
-            _ = try? await sink.finishSession(session.id, recordedSeconds: nil)
+        // The folder is read again: a session recorded meanwhile may have left audio too.
+        guard let withAudio = try? Set(buffer.pendingSessionIDs()) else { return }
+        let unfinished = incompleteSessions().map(\.id).filter { !isBusy($0) && !withAudio.contains($0) }
+        awaitingRecovery = Set(unfinished)
+        for id in unfinished {
+            _ = try? await sink.finishSession(id, recordedSeconds: nil)
+            awaitingRecovery.remove(id)
         }
     }
 
-    private func fetchSession(_ id: UUID) -> SessionRecord? {
+    /// Called after the session was deleted. If this fails, the next launch deletes the
+    /// audio, because it no longer belongs to any session.
+    func removeLeftoverAudio(of id: UUID) {
+        try? buffer.removeSession(id)
+    }
+
+    private func fetchSession(_ id: UUID) throws -> SessionRecord? {
         var descriptor = FetchDescriptor<SessionRecord>(predicate: #Predicate { $0.id == id })
         descriptor.fetchLimit = 1
-        return try? container.mainContext.fetch(descriptor).first
+        return try container.mainContext.fetch(descriptor).first
     }
 
     private func incompleteSessions() -> [SessionRecord] {

@@ -63,18 +63,20 @@ struct SessionListView: View {
                         SessionRow(
                             session: session,
                             isActive: session.id == controller.activeSessionID,
+                            isBusy: controller.isBusy(session.id),
                             query: trimmedQuery,
                             excerpt: shownSearch.excerpt(for: session.id)
                         )
                     }
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                        if session.id != controller.activeSessionID {
-                            Button(role: .destructive) {
-                                sessionToDelete = session
-                            } label: {
-                                Label("Usuń", systemImage: "trash")
-                            }
+                        let isBusy = controller.isBusy(session.id)
+                        Button(role: .destructive) {
+                            sessionToDelete = session
+                        } label: {
+                            Label("Usuń", systemImage: "trash")
                         }
+                        .disabled(isBusy)
+                        .accessibilityHint(isBusy ? LibraryEditor.busyHint : "")
                     }
                 }
             }
@@ -132,9 +134,8 @@ struct SessionListView: View {
                 presenting: sessionToDelete
             ) { session in
                 Button("Usuń sesję", role: .destructive) {
-                    context.delete(session)
-                    try? context.save()
                     sessionToDelete = nil
+                    delete(session.id)
                 }
             } message: { _ in
                 Text("Transkrypcja zostanie trwale usunięta. Tej operacji nie można cofnąć.")
@@ -157,6 +158,14 @@ struct SessionListView: View {
             } message: {
                 Text(controller.errorMessage ?? "")
             }
+        }
+    }
+
+    private func delete(_ sessionID: UUID) {
+        do {
+            try LibraryEditor(controller: controller).delete(sessionID)
+        } catch {
+            controller.errorMessage = "Nie udało się usunąć sesji: \(error.localizedDescription)"
         }
     }
 
@@ -222,6 +231,8 @@ private enum SearchState {
 private struct SessionRow: View {
     let session: SessionRecord
     let isActive: Bool
+    /// Being recorded or recovered, so it can't be changed yet.
+    let isBusy: Bool
     /// Trimmed list search query; empty when not searching.
     let query: String
     /// Highlighted excerpt of the first stretch matching the query, if any.
@@ -248,6 +259,8 @@ private struct SessionRow: View {
                 if isActive {
                     Label("Nagrywanie", systemImage: "record.circle")
                         .foregroundStyle(.red)
+                } else if isBusy {
+                    Label(LibraryEditor.busyHint, systemImage: "hourglass")
                 } else if !session.isComplete {
                     Label("Przerwana", systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.orange)

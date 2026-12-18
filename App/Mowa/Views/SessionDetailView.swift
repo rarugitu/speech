@@ -26,6 +26,9 @@ struct SessionDetailView: View {
     @State private var shareTimestamps = true
     @State private var didCopy = false
     @State private var shareError: String?
+    /// Why a rename or a delete failed.
+    @State private var editError: String?
+    @State private var isDeleted = false
 
     // In-transcript search (FR-43).
     @State private var searchText: String
@@ -50,7 +53,8 @@ struct SessionDetailView: View {
         SearchKey(query: trimmedQuery, segmentCount: session.segments.count, textVersion: textVersion)
     }
 
-    private var isActive: Bool { session.id == controller.activeSessionID }
+    /// Being recorded or recovered: it can be read and searched, but not changed (C4).
+    private var isBusy: Bool { controller.isBusy(session.id) }
 
     /// Only describes what to share: the text is read when the user shares it.
     private var transcriptFile: TranscriptFile {
@@ -64,6 +68,15 @@ struct SessionDetailView: View {
     }
 
     var body: some View {
+        // A deleted session must not be read again while this view closes.
+        if isDeleted {
+            Color.clear
+        } else {
+            content
+        }
+    }
+
+    private var content: some View {
         ScrollViewReader { proxy in
             transcriptList
                 .searchable(
@@ -90,30 +103,37 @@ struct SessionDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbarContent }
         .sheet(item: $editingSegment, onDismiss: { textVersion += 1 }) { segment in
-            SegmentEditor(segment: segment, session: session)
+            SegmentEditor(segment: segment, sessionID: session.id)
         }
         .alert("Zmień tytuł", isPresented: $isRenaming) {
             TextField("Tytuł", text: $newTitle)
             Button("Zapisz") { rename() }
             Button("Anuluj", role: .cancel) {}
         }
+        .alert(
+            "Uwaga",
+            isPresented: Binding(
+                get: { editError != nil },
+                set: { if !$0 { editError = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(editError ?? "")
+        }
         .alert("Skopiowano", isPresented: $didCopy) {
             Button("OK", role: .cancel) {}
         }
         .confirmationDialog("Usunąć tę sesję?", isPresented: $isConfirmingDelete, titleVisibility: .visible) {
-            Button("Usuń sesję", role: .destructive) {
-                context.delete(session)
-                try? context.save()
-                dismiss()
-            }
+            Button("Usuń sesję", role: .destructive) { delete() }
         } message: {
             Text("Transkrypcja zostanie trwale usunięta. Tej operacji nie można cofnąć.")
         }
         .onAppear {
             shareTimestamps = showTimestamps
-            TranscriptFile.removeCopies()
+            TranscriptFile.removeOldCopies()
         }
-        .onDisappear { TranscriptFile.removeCopies() }
+        .onDisappear { TranscriptFile.removeOldCopies() }
     }
 
     private var transcriptList: some View {
@@ -122,7 +142,11 @@ struct SessionDetailView: View {
                 LabeledContent("Rozpoczęto", value: PolishFormat.dateTime(session.startedAt))
                 LabeledContent("Czas trwania", value: PolishFormat.duration(session.durationSeconds))
                 LabeledContent("Liczba słów", value: "\(session.wordCount)")
-                if !session.isComplete && !isActive {
+                if isBusy {
+                    Label("Poprawianie, zmiana tytułu i usuwanie: dostępne po zakończeniu sesji.", systemImage: "hourglass")
+                        .foregroundStyle(.secondary)
+                        .font(.footnote)
+                } else if !session.isComplete {
                     Label("Sesja przerwana – zostanie dokończona przy następnym uruchomieniu.", systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.orange)
                         .font(.footnote)
@@ -135,20 +159,31 @@ struct SessionDetailView: View {
                         .foregroundStyle(.secondary)
                 }
                 ForEach(session.orderedSegments) { segment in
-                    Button {
-                        editingSegment = segment
-                    } label: {
-                        SegmentRow(
-                            segment: segment,
-                            showTimestamp: showTimestamps,
-                            highlightedText: highlightedText(for: segment)
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("Stuknij, aby poprawić tekst")
-                    .id(segment.persistentModelID)
+                    segmentRow(segment)
+                        .id(segment.persistentModelID)
                 }
             }
+        }
+    }
+
+    /// Not a disabled button while the session is busy: that would grey out the text.
+    @ViewBuilder
+    private func segmentRow(_ segment: SegmentRecord) -> some View {
+        let row = SegmentRow(
+            segment: segment,
+            showTimestamp: showTimestamps,
+            highlightedText: highlightedText(for: segment)
+        )
+        if isBusy {
+            row
+        } else {
+            Button {
+                editingSegment = segment
+            } label: {
+                row
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Stuknij, aby poprawić tekst")
         }
     }
 
@@ -174,18 +209,22 @@ struct SessionDetailView: View {
                         Label("Kopiuj", systemImage: "doc.on.doc")
                     }
                     Divider()
+                    if isBusy {
+                        Text(LibraryEditor.busyHint)
+                    }
                     Button {
                         newTitle = session.title
                         isRenaming = true
                     } label: {
                         Label("Zmień tytuł", systemImage: "pencil")
                     }
+                    .disabled(isBusy)
                     Button(role: .destructive) {
                         isConfirmingDelete = true
                     } label: {
                         Label("Usuń sesję", systemImage: "trash")
                     }
-                    .disabled(isActive)
+                    .disabled(isBusy)
                 } label: {
                     Image(systemName: "ellipsis.circle")
                 }
@@ -314,16 +353,21 @@ struct SessionDetailView: View {
     }
 
     private func rename() {
-        let trimmed = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty {
-            // Empty title: go back to the automatic one.
-            session.titleEdited = false
-            session.title = CoreBridge.title(fromFirstWords: session.orderedSegments.map(\.text).joined(separator: " "))
-        } else {
-            session.title = trimmed
-            session.titleEdited = true
+        do {
+            try LibraryEditor(controller: controller).rename(session.id, to: newTitle)
+        } catch {
+            editError = "Nie udało się zmienić tytułu: \(error.localizedDescription)"
         }
-        try? context.save()
+    }
+
+    private func delete() {
+        do {
+            try LibraryEditor(controller: controller).delete(session.id)
+            isDeleted = true
+            dismiss()
+        } catch {
+            editError = "Nie udało się usunąć sesji: \(error.localizedDescription)"
+        }
     }
 }
 
@@ -377,15 +421,18 @@ private struct SegmentRow: View {
 /// Corrects one stretch; the model's original text is kept (FR-45).
 private struct SegmentEditor: View {
     let segment: SegmentRecord
-    let session: SessionRecord
+    let sessionID: UUID
 
-    @Environment(\.modelContext) private var context
+    @Environment(SessionController.self) private var controller
     @Environment(\.dismiss) private var dismiss
     @State private var draft: String
+    @State private var saveError: String?
 
-    init(segment: SegmentRecord, session: SessionRecord) {
+    private var isBusy: Bool { controller.isBusy(sessionID) }
+
+    init(segment: SegmentRecord, sessionID: UUID) {
         self.segment = segment
-        self.session = session
+        self.sessionID = sessionID
         _draft = State(initialValue: segment.text)
     }
 
@@ -395,6 +442,10 @@ private struct SegmentEditor: View {
                 Section {
                     TextEditor(text: $draft)
                         .frame(minHeight: 160)
+                } footer: {
+                    if isBusy {
+                        Text(LibraryEditor.busyHint)
+                    }
                 }
                 if draft != segment.originalText {
                     Section("Oryginał") {
@@ -414,16 +465,30 @@ private struct SegmentEditor: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Zapisz") { save() }
-                        .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .disabled(isBusy || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
+            }
+            .alert(
+                "Uwaga",
+                isPresented: Binding(
+                    get: { saveError != nil },
+                    set: { if !$0 { saveError = nil } }
+                )
+            ) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(saveError ?? "")
             }
         }
     }
 
     private func save() {
-        segment.updateText(draft.trimmingCharacters(in: .whitespacesAndNewlines))
-        session.recountWords()
-        try? context.save()
-        dismiss()
+        do {
+            try LibraryEditor(controller: controller).correct(segment.persistentModelID, in: sessionID, to: draft)
+            dismiss()
+        } catch {
+            // The editor stays open, so the correction isn't lost.
+            saveError = "Nie udało się zapisać poprawki: \(error.localizedDescription)"
+        }
     }
 }

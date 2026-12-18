@@ -37,6 +37,11 @@ final class SessionRecord {
         title.isEmpty ? "Bez tytułu" : title
     }
 
+    /// Made from the first words of the current (possibly corrected) text (FR-41).
+    var automaticTitle: String {
+        CoreBridge.title(fromFirstWords: orderedSegments.map(\.text).joined(separator: " "))
+    }
+
     /// Recomputes the word count from the current (possibly edited) text.
     func recountWords() {
         wordCount = segments.reduce(0) { $0 + CoreBridge.wordCount($1.text) }

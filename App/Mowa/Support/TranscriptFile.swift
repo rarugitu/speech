@@ -45,23 +45,41 @@ struct TranscriptFile: Transferable {
 
     static let directory = URL.temporaryDirectory.appending(path: "SharedTranscripts", directoryHint: .isDirectory)
 
-    /// Sharing the same session again replaces its file. The session view deletes the
-    /// whole folder when it opens and closes, so copies don't pile up.
+    /// The receiver copies the file after `send` returns, and nothing tells when it is
+    /// done. Copies older than this are certainly read.
+    static let copyLifetime: TimeInterval = 10 * 60
+
+    /// Each copy gets a folder of its own, so one share never touches another's file.
     func write() async throws -> URL {
         let export = try await LibraryExporter.exportSession(
             sessionID, from: container, format: format, includeTimestamps: includeTimestamps
         )
+        let folder = Self.directory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         try FileManager.default.createDirectory(
-            at: Self.directory,
+            at: folder,
             withIntermediateDirectories: true,
             attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]
         )
-        let url = Self.directory.appending(path: export.fileName, directoryHint: .notDirectory)
+        let url = folder.appending(path: export.fileName, directoryHint: .notDirectory)
         try Data(export.contents.utf8).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         return url
     }
 
+    /// Deletes every copy. Only for the launch, when no share can be reading one.
     static func removeCopies() {
         try? FileManager.default.removeItem(at: directory)
+    }
+
+    /// Deletes the copies no share can still be reading. The session view calls it when
+    /// it opens and closes, so copies don't pile up.
+    static func removeOldCopies(now: Date = .now) {
+        let folders = (try? FileManager.default.contentsOfDirectory(
+            at: directory, includingPropertiesForKeys: [.creationDateKey]
+        )) ?? []
+        for folder in folders {
+            guard let created = try? folder.resourceValues(forKeys: [.creationDateKey]).creationDate,
+                  now.timeIntervalSince(created) > copyLifetime else { continue }
+            try? FileManager.default.removeItem(at: folder)
+        }
     }
 }

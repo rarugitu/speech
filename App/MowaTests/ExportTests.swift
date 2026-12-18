@@ -84,7 +84,7 @@ struct ExportTests {
         #expect(files["a.md"]?.regularFileContents == Data("Żółw".utf8))
     }
 
-    @Test func sharedFileHasTheChosenFormatAndLeavesNoCopies() async throws {
+    @Test func sharedFileHasTheChosenFormatAndOldCopiesAreRemoved() async throws {
         let session = try addSession("Spotkanie", texts: ["Żółw idzie."])
         TranscriptFile.removeCopies()
         defer { TranscriptFile.removeCopies() }
@@ -93,14 +93,21 @@ struct ExportTests {
             let file = TranscriptFile(
                 container: container, sessionID: session.id, format: format, includeTimestamps: false, onError: { _ in }
             )
-            _ = try await file.write()
-            // Again: replaces the first copy.
             let url = try await file.write()
             #expect(url.lastPathComponent.hasSuffix(" Spotkanie.\(fileExtension)"))
             #expect(try String(contentsOf: url, encoding: .utf8)
                 == CoreBridge.exportText(for: session, format: format, includeTimestamps: false))
         }
-        #expect(try FileManager.default.contentsOfDirectory(atPath: TranscriptFile.directory.path).count == 2)
+        func copyCount() throws -> Int {
+            try FileManager.default.contentsOfDirectory(atPath: TranscriptFile.directory.path).count
+        }
+        #expect(try copyCount() == 2)
+
+        // A new copy may still be read by the app it was shared to.
+        TranscriptFile.removeOldCopies()
+        #expect(try copyCount() == 2)
+        TranscriptFile.removeOldCopies(now: Date.now.addingTimeInterval(TranscriptFile.copyLifetime + 1))
+        #expect(try copyCount() == 0)
 
         TranscriptFile.removeCopies()
         #expect(!FileManager.default.fileExists(atPath: TranscriptFile.directory.path))

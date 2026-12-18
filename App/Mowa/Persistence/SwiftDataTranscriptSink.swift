@@ -31,11 +31,10 @@ actor SwiftDataTranscriptSink: TranscriptSink {
             record.session = session
             session.wordCount += CoreBridge.wordCount(text)
             if !session.titleEdited, session.wordCount - CoreBridge.wordCount(text) < CoreBridge.titleWordTarget {
-                let joined = session.orderedSegments.map(\.text).joined(separator: " ")
-                session.title = CoreBridge.title(fromFirstWords: joined)
+                session.title = session.automaticTitle
             }
         }
-        try modelContext.save()
+        try save()
     }
 
     /// Marks a session finished. Deletes it instead if nothing was said, and
@@ -45,15 +44,27 @@ actor SwiftDataTranscriptSink: TranscriptSink {
         let session = try fetchSession(id)
         if session.segments.isEmpty {
             modelContext.delete(session)
-            try modelContext.save()
+            try save()
             return false
         }
         if let recordedSeconds {
             session.durationSeconds = max(session.durationSeconds, recordedSeconds)
         }
         session.isComplete = true
-        try modelContext.save()
+        try save()
         return true
+    }
+
+    /// This context lives as long as the app. A change that couldn't be saved must not
+    /// be saved later with another session: by then the user may have corrected or
+    /// deleted this one.
+    private func save() throws {
+        do {
+            try modelContext.save()
+        } catch {
+            modelContext.rollback()
+            throw error
+        }
     }
 
     private func fetchSession(_ id: UUID) throws -> SessionRecord {
