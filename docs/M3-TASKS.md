@@ -3,9 +3,9 @@
 Prepared 2026-12-18 from the code at `d67c05c`. Requirements: [PRD](../prd/PRD-hello.md) §6.4 and §10 (M3).
 History and setup: [DEVELOPMENT-LOG.md](DEVELOPMENT-LOG.md).
 
-**Status 2026-12-18:** T1–T6 are coded, in one PR instead of the four in §4 (owner's request).
-T7, the check on the phone, is open. What was built and what is still unverified:
-[log §7i](DEVELOPMENT-LOG.md#7i-m3-library-2026-12-18). Section 1 and the "today" remarks
+**Status: done, 2026-12-18.** T1–T6 were merged in one PR (#3, `9526976`) instead of the four in §4,
+and the owner's check on the phone (T7) passed. Results, and the app tests that still have to run
+once: [log §7i](DEVELOPMENT-LOG.md#7i-m3-library-2026-12-18). Section 1 and the "today" remarks
 describe the code before this work.
 
 ## 1. What is left
@@ -177,9 +177,9 @@ This is the matching alone, without loading from the database. The list also run
 
 ### T7. Device check and closing M3
 
-- [ ] Export all → Files → a folder on the iPhone. Open one `.md` in Files and one in Notes.
-- [ ] Share one session as `.md` and one as `.txt`, to Files and to Notes.
-- [ ] Check Polish letters, the timestamps and a title with `/` or `:`.
-- [ ] Search in the real library: "zolw", "Lodz", two words from one sentence.
-- [ ] Repeat the export and the search in airplane mode (NFR-6).
-- [ ] Record the results in the log, mark M3 done, and change the log's "Export them first (FR-47, not built yet)".
+- [x] Export all → Files → a folder on the iPhone. Open one `.md` in Files and one in Notes.
+- [x] Share one session as `.md` and one as `.txt`, to Files and to Notes.
+- [x] Check Polish letters, the timestamps and a title with `/` or `:`.
+- [x] Search in the real library: "zolw", "Lodz", two words from one sentence.
+- [x] Repeat the export and the search in airplane mode (NFR-6).
+- [x] Record the results in the log, mark M3 done, and change the log's "Export them first (FR-47, not built yet)".
