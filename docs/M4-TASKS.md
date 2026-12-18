@@ -3,7 +3,7 @@
 Prepared 2026-12-18 from the code at `d992510`. Requirements: [PRD](../prd/PRD-hello.md) §6.3, FR-7, FR-61, FR-62, NFR-11 and §10 (M4).
 History and setup: [DEVELOPMENT-LOG.md](DEVELOPMENT-LOG.md).
 
-**Status: not started.** The owner has made all the decisions (§3).
+**Status: not started.** The owner has made all the decisions (§3). T1 is postponed (owner, 2026-12-18): T5 and the 80% check wait for it, the other tasks don't.
 
 ## 1. What is left
 
@@ -72,7 +72,7 @@ Also recorded in the PRD (FR-7, FR-30, FR-47, FR-62, §9, §10).
 | T8. Accessibility | Agent + Xcode | – | everything |
 | T9. Device check, close M4 | Owner | all | – |
 
-**Start now:** T1, T2, T7 and T8. They share no code files.
+**Can start at any time:** T1 (postponed), T2, T7 and T8. They share no code files.
 
 **Files that several tasks change:** `SessionController.swift` (T4, T7), `MowaApp.swift` (T3, T7), `SettingsView.swift` (T3, T4, T5) and `EngineProvider.swift` (T4, T5). Do those tasks one after the other. Every task also adds to the log: write your own subsection, so that merging stays simple.
 
